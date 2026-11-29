@@ -1,0 +1,29 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="守望·永昌"
+run/main_scene="res://BookWorld.tscn"
+config/features=PackedStringArray("4.7")
+
+[display]
+
+window/size/viewport_width=1080
+window/size/viewport_height=608
+window/stretch/mode="canvas_items"
+
+[dotnet]
+
+project/assembly_name="守望·永昌"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
