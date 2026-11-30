@@ -129,6 +129,15 @@ var level_label: Label
 var status_label: Label
 var restart_button: Button
 
+## 音效与结算面板（共用组件）
+var sfx: MinigameSfx
+var result_panel: MinigameResultPanel
+
+## 本局用时（秒）
+var elapsed := 0.0
+## 本次会话里是否通关过：重开后仍然保留，避免玩家通关后手滑重玩把进度弄丢
+var _ever_won := false
+
 
 # ================================================================ 生命周期
 
@@ -156,6 +165,7 @@ func start_game() -> void:
 	score = 0
 	lines = 0
 	level = 1
+	elapsed = 0.0
 	last_clear_count = 0
 	running = true
 	cleared = false
@@ -176,6 +186,8 @@ func start_game() -> void:
 		status_label.text = "方砖落满整行即消除，消满 %d 行过关" % TARGET_LINES
 	if restart_button != null:
 		restart_button.visible = false
+	if result_panel != null:
+		result_panel.dismiss()
 	_redraw()
 
 
@@ -203,6 +215,7 @@ func _process(delta: float) -> void:
 	if not running:
 		return
 
+	elapsed += delta
 	_handle_held_keys(delta)
 
 	_fall_timer += delta
@@ -220,6 +233,9 @@ func _fall_interval() -> float:
 
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	# 结算面板开着的时候，按键交给面板自己处理（回车确认 / Esc 离开）
+	if result_panel != null and result_panel.is_showing():
 		return
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
@@ -243,11 +259,13 @@ func _input(event: InputEvent) -> void:
 			if _try_move(-1, 0):
 				_das_dir = -1
 				_das_timer = 0.0
+				_play("tick")
 			get_viewport().set_input_as_handled()
 		KEY_RIGHT, KEY_D:
 			if _try_move(1, 0):
 				_das_dir = 1
 				_das_timer = 0.0
+				_play("tick")
 			get_viewport().set_input_as_handled()
 		KEY_UP, KEY_W:
 			_rotate()
@@ -279,7 +297,8 @@ func _handle_held_keys(delta: float) -> void:
 	var threshold: float = DAS_DELAY if _das_timer < DAS_DELAY else DAS_REPEAT
 	if _das_timer >= threshold:
 		_das_timer = 0.0
-		_try_move(dir, 0)
+		if _try_move(dir, 0):
+			_play("tick", -6.0)
 
 
 # ================================================================ 方块生成
@@ -349,6 +368,7 @@ func _rotate() -> void:
 		if _can_place(rotated, candidate):
 			piece_cells = rotated
 			piece_pos = candidate
+			_play("rotate")
 			_redraw()
 			return
 
@@ -417,6 +437,7 @@ func _lock_piece() -> void:
 
 	piece_type = 0
 	_fall_timer = 0.0
+	_play("lock")
 
 	var full_rows := _find_full_rows()
 	if full_rows.is_empty():
@@ -429,6 +450,8 @@ func _lock_piece() -> void:
 	_clearing = true
 	_clear_timer = CLEAR_FLASH_TIME
 	running = false
+	# 一次消得越多，声音越响
+	_play("clear", -2.0 + 1.5 * float(full_rows.size()))
 	_redraw()
 
 
@@ -457,8 +480,10 @@ func _finish_clear() -> void:
 
 	running = true
 
-	if leveled_up and status_label != null:
-		status_label.text = "城墙加固！进入第 %d 级，落速加快" % level
+	if leveled_up:
+		_play("level")
+		if status_label != null:
+			status_label.text = "城墙加固！进入第 %d 级，落速加快" % level
 	elif status_label != null:
 		status_label.text = "消除 %d 行，+%d 分" % [count, gain]
 
@@ -514,22 +539,90 @@ func _end_game(success: bool) -> void:
 	_clearing = false
 	game_over = not success
 	cleared = success
+	if success:
+		_ever_won = true
 
 	if status_label != null:
 		if success:
 			status_label.text = "城墙守住了！消行 %d，得分 %d" % [lines, score]
 		else:
 			status_label.text = "方砖堆到顶了，消行 %d，得分 %d" % [lines, score]
-	if restart_button != null:
-		restart_button.visible = true
 
+	_play("win" if success else "lose")
 	_redraw()
-	game_finished.emit(GAME_ID, success)
+	_show_result(success)
+
+
+## 结算面板：先弹出来，由玩家决定何时结束。
+## 管理器收到 game_finished 后只等 0.9 秒就自动收起，所以信号必须等玩家确认再发。
+func _show_result(success: bool) -> void:
+	if result_panel == null:
+		# 没有界面（纯逻辑测试环境）时退回旧行为，直接上报
+		game_finished.emit(GAME_ID, success)
+		return
+
+	var stats := [
+		["得分", str(score)],
+		["消除行数", "%d / %d" % [lines, target_lines]],
+		["到达等级", str(level)],
+		["用时", MinigameUI.format_time(elapsed)],
+	]
+
+	if success:
+		result_panel.present(
+			"城墙守住了",
+			"砖石归位，这一段旧事替你记下了",
+			true,
+			stats,
+			"再来一局",
+			"收下这段记忆",
+			"exit"
+		)
+	else:
+		result_panel.present(
+			"方砖堆到顶了",
+			"还差 %d 行，再试一次" % maxi(0, target_lines - lines),
+			false,
+			stats,
+			"再来一次",
+			"离开",
+			"retry"
+		)
+
+
+func _on_result_retry() -> void:
+	start_game()
+
+
+func _on_result_exit() -> void:
+	running = false
+	_clearing = false
+	if result_panel != null:
+		result_panel.dismiss()
+	# 本次会话里赢过就按通关上报，别因为多玩一局把已拿到的进度弄丢
+	if _ever_won:
+		game_finished.emit(GAME_ID, true)
+	else:
+		game_exited.emit(GAME_ID)
 
 
 func _request_exit() -> void:
+	if result_panel != null and result_panel.is_showing():
+		_on_result_exit()
+		return
 	running = false
-	game_exited.emit(GAME_ID)
+	if result_panel != null:
+		result_panel.dismiss()
+	# 本次会话赢过就直接按通关上报，否则算放弃
+	if _ever_won:
+		game_finished.emit(GAME_ID, true)
+	else:
+		game_exited.emit(GAME_ID)
+
+
+func _play(sound: String, extra_db: float = 0.0) -> void:
+	if sfx != null:
+		sfx.play(sound, extra_db)
 
 
 # ================================================================ 界面
@@ -621,6 +714,26 @@ func _build_ui() -> void:
 	exit_button.pressed.connect(_request_exit)
 	SharedUI.style_button(exit_button, SharedUI.COLOR_RED)
 	right.add_child(exit_button)
+
+	# 音效与结算面板：最后添加，保证面板盖在所有内容之上
+	sfx = MinigameSfx.new()
+	add_child(sfx)
+
+	result_panel = MinigameResultPanel.new()
+	result_panel.retry_pressed.connect(_on_result_retry)
+	result_panel.exit_pressed.connect(_on_result_exit)
+	add_child(result_panel)
+
+	# 项目默认字体不含中文，统一换成系统字体
+	_apply_cjk_font(self)
+
+
+## 递归给所有 Label / Button 换上支持中文的字体
+func _apply_cjk_font(node: Node) -> void:
+	for child in node.get_children():
+		if child is Label or child is Button:
+			child.add_theme_font_override("font", MinigameUI.font())
+		_apply_cjk_font(child)
 
 
 func _make_stat(parent: Node, text: String) -> Label:

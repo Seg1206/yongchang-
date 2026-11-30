@@ -65,6 +65,12 @@ var _rng := RandomNumberGenerator.new()
 var _views: Array = []
 var _font: Font
 
+## 音效与结算面板（共用组件）
+var sfx: MinigameSfx
+var result_panel: MinigameResultPanel
+## 本次会话是否通关过：重开后仍保留，避免手滑重玩把进度弄丢
+var _ever_won := false
+
 var hud_moves: Label
 var hud_pairs: Label
 var hud_time: Label
@@ -119,10 +125,19 @@ func resume_game() -> void:
 
 
 func exit_game() -> void:
+	if result_panel != null and result_panel.is_showing():
+		_on_result_exit()
+		return
 	game_active = false
 	_epoch += 1
 	set_process(false)
-	emit_signal("game_exited", GAME_ID)
+	if result_panel != null:
+		result_panel.dismiss()
+	# 本次会话赢过就直接按通关上报，否则算放弃
+	if _ever_won:
+		emit_signal("game_finished", GAME_ID, true)
+	else:
+		emit_signal("game_exited", GAME_ID)
 
 
 func _process(delta: float) -> void:
@@ -173,6 +188,7 @@ func reveal(index: int) -> void:
 
 	face_up[index] = true
 	_picked.append(index)
+	_play("flip")
 	_refresh_views()
 
 	if _picked.size() < 2:
@@ -195,12 +211,14 @@ func _accept_pair(a: int, b: int) -> void:
 	matched[b] = true
 	matched_pairs += 1
 	_picked.clear()
+	_play("match")
 	_refresh_views()
 	_check_win()
 
 
 func _reject_pair(a: int, b: int) -> void:
 	busy = true
+	_play("error")
 	var epoch := _epoch
 	await get_tree().create_timer(FLIP_BACK_DELAY).timeout
 	if epoch != _epoch or not game_active:
@@ -217,14 +235,61 @@ func _check_win() -> void:
 		return
 	completed = true
 	game_active = false
+	_ever_won = true
 	set_process(false)
 	_update_hud()
 	_show_status("八段旧事都记起来了", SharedUI.COLOR_GOLD)
+	_play("win")
 	var epoch := _epoch
 	await get_tree().create_timer(WIN_DELAY).timeout
 	if epoch != _epoch:
 		return
-	emit_signal("game_finished", GAME_ID, true)
+	_show_result()
+
+
+## 结算面板：管理器收到 game_finished 后 0.9 秒就自动收起，
+## 所以信号留到玩家点按钮时再发，面板才能真正可操作。
+func _show_result() -> void:
+	if result_panel == null:
+		emit_signal("game_finished", GAME_ID, true)
+		return
+
+	var stats := [
+		["步数", str(moves)],
+		["配对", "%d / %d" % [matched_pairs, PAIR_COUNT]],
+		["失误", str(mistakes())],
+		["用时", MinigameUI.format_time(elapsed)],
+	]
+	result_panel.present(
+		"灯下的旧事都想起来了",
+		"八件旧物各归其位，她一直替你留着",
+		true,
+		stats,
+		"再来一局",
+		"收下这段记忆",
+		"exit"
+	)
+
+
+func _on_result_retry() -> void:
+	start_game()
+
+
+func _on_result_exit() -> void:
+	game_active = false
+	_epoch += 1
+	set_process(false)
+	if result_panel != null:
+		result_panel.dismiss()
+	if _ever_won:
+		emit_signal("game_finished", GAME_ID, true)
+	else:
+		emit_signal("game_exited", GAME_ID)
+
+
+func _play(sound: String, extra_db: float = 0.0) -> void:
+	if sfx != null:
+		sfx.play(sound, extra_db)
 
 
 ## 剩余对数
@@ -242,10 +307,7 @@ func mistakes() -> int:
 func _build_ui() -> void:
 	SharedUI.add_full_background(self)
 
-	_font = SystemFont.new()
-	_font.font_names = PackedStringArray([
-		"Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "PingFang SC", "Sans-Serif",
-	])
+	_font = MinigameUI.font()
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -288,6 +350,15 @@ func _build_ui() -> void:
 	_reset_status()
 
 	column.add_child(_build_buttons())
+
+	# 音效与结算面板：最后添加，保证面板盖在所有内容之上
+	sfx = MinigameSfx.new()
+	add_child(sfx)
+
+	result_panel = MinigameResultPanel.new()
+	result_panel.retry_pressed.connect(_on_result_retry)
+	result_panel.exit_pressed.connect(_on_result_exit)
+	add_child(result_panel)
 
 
 func _build_hud() -> Control:
