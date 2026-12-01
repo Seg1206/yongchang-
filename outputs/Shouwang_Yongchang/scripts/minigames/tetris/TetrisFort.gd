@@ -1,27 +1,20 @@
 extends Control
 class_name TetrisFort
 
-## 成员 A：俄罗斯方块（A2）· 第二轮：城墙主题化 + 手感打磨
+## 成员 A：俄罗斯方块（A2）· 古风界面版
 ##
-## 玩法：10 列 × 20 行。方砖下落，拼满整行即消除。
-## 达到目标行数 → game_finished("tetris_fort", true)
-## 方砖顶到出生区 → game_finished("tetris_fort", false)
+## 玩法（未改动）：10 列 × 20 行，方砖下落拼满整行即消除，
+## 消满 TARGET_LINES 行通关，堆到顶失败。
+## 操作（未改动）：
+##   ← → / A D  左右移动（长按连发）
+##   ↑ / W      旋转
+##   ↓ / S      软降（+1 分/格）
+##   空格        硬降（+2 分/格）
+##   R          重开
+##   Esc        退出
 ##
-## 操作：
-##   ← →     左右移动（支持长按连发）
-##   ↑ / W   旋转
-##   ↓ / S   软降（每格 +1 分）
-##   空格    硬降（每格 +2 分）
-##   R       重开
-##   Esc     退出
-##
-## 第二轮新增：
-##   · 城墙砖缝渲染（错缝排列）、箭垛边框、城门拱形装饰
-##   · 下一个方块预览
-##   · 幽灵落点（半透明投影）
-##   · 消行白闪反馈 + 消除行数提示
-##   · 7-bag 随机（七种方块每轮各出现一次，比纯随机公平）
-##   · 升级提示
+## 本轮只重构表现层：场景、棋盘外框、城砖质感、数据面板、进度条、
+## 键帽说明、消行四阶段动画、通关演出。计分与胜负判定保持原样。
 
 signal game_finished(game_id: String, success: bool)
 signal game_exited(game_id: String)
@@ -33,8 +26,11 @@ const ROWS := 20
 ## 通关目标：消满这么多行算过关
 const TARGET_LINES := 10
 
-## 单元格像素边长
-const CELL := 24.0
+## 单元格像素边长（1080×608 下棋盘 250×500）
+const CELL := 25.0
+
+## 棋盘外框的内边距
+const FRAME_PAD := 14.0
 
 ## 自动下落基础间隔（秒），等级越高越快
 const FALL_BASE := 0.8
@@ -48,15 +44,17 @@ const DAS_REPEAT := 0.05
 ## 经典消行计分表（1/2/3/4 行）
 const LINE_SCORES := [0, 100, 300, 500, 800]
 
-## 消行白闪时长（秒）
-const CLEAR_FLASH_TIME := 0.18
+## 消行动画总时长（秒）：裂纹 → 发光震动 → 碎片上飘 → 汇入进度
+const CLEAR_TIME := 0.36
 
 ## 预览区单元格边长与方框格数
-const PREVIEW_CELL := 16.0
+const PREVIEW_CELL := 17.0
 const PREVIEW_BOX := 4
 
+## 通关演出的时长（秒）
+const VICTORY_TIME := 2.4
+
 ## 7 种方块的初始形态，坐标是「方框内」的相对格
-## I 用 4×4 方框，O 用 2×2，其余用 3×3 —— 旋转时按方框尺寸绕中心转
 const PIECES := {
 	"I": {"box": 4, "cells": [Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1)]},
 	"O": {"box": 2, "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]},
@@ -69,27 +67,23 @@ const PIECES := {
 
 const PIECE_ORDER := ["I", "O", "T", "S", "Z", "J", "L"]
 
-## 砖块配色：盖在绢面上的矿物色块
-## 青瓷、赭黄、胭脂、苔绿、赭红、靛青、木褐
+## 七种城砖配色：青玉绿、胭脂红、靛青蓝、琥珀橙、暖金黄、古铜棕、水墨青
 const PIECE_COLORS := [
-	Color("#8fa89c"),
-	Color("#c9a34e"),
-	Color("#b0465a"),
-	Color("#5d7f5a"),
-	Color("#b06a4a"),
-	Color("#4a6274"),
-	Color("#8a6a3f"),
+	Color("#5E8578"), ## 青玉绿
+	Color("#8E4450"), ## 胭脂红
+	Color("#445E78"), ## 靛青蓝
+	Color("#A06340"), ## 琥珀橙
+	Color("#A8863E"), ## 暖金黄
+	Color("#6E5640"), ## 古铜棕
+	Color("#4A6468"), ## 水墨青
 ]
 
-## 棋盘是「绢」，不是暗色牌桌。比背景绢面略亮一档，显得是压在上面的一层
-const COLOR_BOARD_BG := Color("#fdf6e9")
-const COLOR_GRID := Color(0.20, 0.17, 0.30, 0.13)
-const COLOR_BACKDROP := Color(0.20, 0.17, 0.30, 0.04)
-const COLOR_GHOST := Color(0.30, 0.22, 0.40, 0.05)
-const COLOR_GHOST_EDGE := Color(0.32, 0.24, 0.44, 0.45)
-## 绢面上的外框与装饰线：暗朱金
-const COLOR_FRAME := Color("#9a7358")
-const COLOR_DECOR := Color(0.34, 0.24, 0.40, 0.58)
+## 棋盘内部：深紫半透明底、极淡网格、虚线幽灵
+const BOARD_FILL_TOP := Color(0.17, 0.13, 0.22, 0.90)
+const BOARD_FILL_BOTTOM := Color(0.12, 0.09, 0.17, 0.94)
+const GRID_LINE := Color(1.0, 0.92, 0.82, 0.035)
+const GHOST_FILL := Color(1.0, 0.88, 0.68, 0.06)
+const GHOST_EDGE := Color(1.0, 0.86, 0.62, 0.42)
 
 ## 棋盘：board[row][col]，0 表示空，1..7 表示已锁定的方块类型
 var board: Array = []
@@ -119,6 +113,7 @@ var game_over := false
 var _clearing := false
 var _clear_timer := 0.0
 var _flash_rows: Array = []
+var _shards: Array = []
 
 var _fall_timer := 0.0
 var _das_timer := 0.0
@@ -127,14 +122,16 @@ var _rng := RandomNumberGenerator.new()
 var _bag: Array = []
 
 ## 界面节点
+var ui_root: Control
+var board_frame: Control
 var board_view: Control
 var next_view: Control
-var title_label: Label
-var score_label: Label
-var lines_label: Label
-var level_label: Label
+var stat_score: StatDisplay
+var stat_lines: StatDisplay
+var stat_level: StatDisplay
 var status_label: Label
-var restart_button: Button
+var help_panel: AncientPanel
+var overlay: Control
 
 ## 音效与结算面板（共用组件）
 var sfx: MinigameSfx
@@ -142,8 +139,14 @@ var result_panel: MinigameResultPanel
 
 ## 本局用时（秒）
 var elapsed := 0.0
-## 本次会话里是否通关过：重开后仍然保留，避免玩家通关后手滑重玩把进度弄丢
+## 本次会话里是否通关过
 var _ever_won := false
+
+## 进度条的平滑显示值（0..1）
+var _progress_shown := 0.0
+## 通关演出进度，<0 表示没在演出
+var _victory_t := -1.0
+var _flow := 0.0
 
 
 # ================================================================ 生命周期
@@ -180,21 +183,26 @@ func start_game() -> void:
 	_clearing = false
 	_clear_timer = 0.0
 	_flash_rows.clear()
+	_shards.clear()
 	_fall_timer = 0.0
 	_das_timer = 0.0
 	_das_dir = 0
 	piece_type = 0
+	_progress_shown = 0.0
+	_victory_t = -1.0
 	_bag.clear()
 	next_type = _draw_type()
 
 	_spawn_piece()
 	_refresh_hud()
 	if status_label != null:
-		status_label.text = "消满 %d 行即过关" % TARGET_LINES
-	if restart_button != null:
-		restart_button.visible = false
+		status_label.text = "消满 %d 行，城墙即可修复" % TARGET_LINES
 	if result_panel != null:
 		result_panel.dismiss()
+	if overlay != null:
+		overlay.visible = false
+	if ui_root != null:
+		ui_root.visible = true
 	_redraw()
 
 
@@ -204,19 +212,37 @@ func pause_game() -> void:
 
 
 func resume_game() -> void:
-	if not game_over and not cleared and not _clearing:
+	if not game_over and not cleared and not _clearing and _victory_t < 0.0:
 		running = true
 
 
 # ================================================================ 主循环
 
 func _process(delta: float) -> void:
+	_flow = fposmod(_flow + delta * 0.25, 1.0)
+
+	# 通关演出优先，期间不接受操作
+	if _victory_t >= 0.0:
+		if _victory_t < 1.0:
+			_victory_t = minf(1.0, _victory_t + delta / VICTORY_TIME)
+			if overlay != null:
+				overlay.queue_redraw()
+			if _victory_t >= 1.0:
+				_show_result(true)
+		return
+
+	# 进度条平滑追上目标
+	var target_ratio := float(lines) / float(maxi(1, target_lines))
+	if absf(_progress_shown - target_ratio) > 0.001:
+		_progress_shown = move_toward(_progress_shown, target_ratio, delta * 1.6)
+		if stat_lines != null:
+			stat_lines.bar_ratio = _progress_shown
+
 	if _clearing:
 		_clear_timer -= delta
 		if _clear_timer <= 0.0:
 			_finish_clear()
-		else:
-			_redraw()
+		_redraw()
 		return
 
 	if not running:
@@ -241,7 +267,6 @@ func _fall_interval() -> float:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	# 结算面板开着的时候，按键交给面板自己处理（回车确认 / Esc 离开）
 	if result_panel != null and result_panel.is_showing():
 		return
 	if not (event is InputEventKey) or not event.pressed or event.echo:
@@ -285,7 +310,6 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-## 长按左右时的连发（DAS）
 func _handle_held_keys(delta: float) -> void:
 	if _das_dir == 0:
 		return
@@ -310,7 +334,6 @@ func _handle_held_keys(delta: float) -> void:
 
 # ================================================================ 方块生成
 
-## 7-bag 随机：把七种方块洗成一副牌，依次发完再洗新的一副
 func _draw_type() -> int:
 	if _bag.is_empty():
 		_bag = [1, 2, 3, 4, 5, 6, 7]
@@ -362,14 +385,12 @@ func _rotate() -> void:
 	if not running:
 		return
 	if piece_type == 2:
-		return  # O 型旋转没意义
+		return
 
 	var rotated: Array = []
 	for cell in piece_cells:
-		# 顺时针 90°：(x, y) → (box-1-y, x)
 		rotated.append(Vector2i(piece_box - 1 - cell.y, cell.x))
 
-	# 简易踢墙：中心不行就左右挪一格试试，避免贴边时转不动
 	for offset in [0, -1, 1, -2, 2]:
 		var candidate := piece_pos + Vector2i(offset, 0)
 		if _can_place(rotated, candidate):
@@ -404,7 +425,6 @@ func _hard_drop() -> void:
 	_lock_piece()
 
 
-## 判断这组格子放在 pos 是否合法：不越界、不重叠
 func _can_place(cells: Array, origin: Vector2i) -> bool:
 	for cell in cells:
 		var bx: int = origin.x + cell.x
@@ -414,7 +434,6 @@ func _can_place(cells: Array, origin: Vector2i) -> bool:
 			return false
 		if by >= ROWS:
 			return false
-		# 出生区允许在棋盘上方（by < 0），此时只看横向
 		if by < 0:
 			continue
 		if board[by][bx] != 0:
@@ -422,7 +441,6 @@ func _can_place(cells: Array, origin: Vector2i) -> bool:
 	return true
 
 
-## 幽灵落点：当前方块直接落到底会在哪
 func _ghost_position() -> Vector2i:
 	var probe := piece_pos
 	while _can_place(piece_cells, probe + Vector2i(0, 1)):
@@ -452,20 +470,37 @@ func _lock_piece() -> void:
 		_spawn_piece()
 		return
 
-	# 先播白闪，闪完再真正消除
+	# 四阶段消行动画：先起裂纹，闪完再真正移除
 	_flash_rows = full_rows
+	_spawn_shards(full_rows)
 	_clearing = true
-	_clear_timer = CLEAR_FLASH_TIME
+	_clear_timer = CLEAR_TIME
 	running = false
-	# 一次消得越多，声音越响
 	_play("clear", -2.0 + 1.5 * float(full_rows.size()))
 	_redraw()
+
+
+## 预生成碎片：每格 2 片，向上飘散
+func _spawn_shards(rows: Array) -> void:
+	_shards.clear()
+	for row in rows:
+		for col in range(COLS):
+			var base := Vector2(col * CELL + CELL * 0.5, row * CELL + CELL * 0.5)
+			for k in range(2):
+				_shards.append({
+					"pos": base + Vector2(_rng.randf_range(-8.0, 8.0), _rng.randf_range(-8.0, 8.0)),
+					"vel": Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-52.0, -22.0)),
+					"size": Vector2(_rng.randf_range(2.6, 5.2), _rng.randf_range(2.6, 5.2)),
+					"spin": _rng.randf_range(-4.0, 4.0),
+					"delay": _rng.randf_range(0.0, 0.12),
+				})
 
 
 func _finish_clear() -> void:
 	var count := _flash_rows.size()
 	_remove_rows(_flash_rows)
 	_flash_rows.clear()
+	_shards.clear()
 	_clearing = false
 	_clear_timer = 0.0
 
@@ -490,14 +525,13 @@ func _finish_clear() -> void:
 	if leveled_up:
 		_play("level")
 		if status_label != null:
-			status_label.text = "城墙加固！进入第 %d 级，落速加快" % level
+			status_label.text = "城墙加固 · 第 %d 级 · 落速加快" % level
 	elif status_label != null:
-		status_label.text = "消除 %d 行，+%d 分" % [count, gain]
+		status_label.text = "消除 %d 行 · +%d 分" % [count, gain]
 
 	_spawn_piece()
 
 
-## 找出所有满行（行号从小到大）
 func _find_full_rows() -> Array:
 	var rows: Array = []
 	for row in range(ROWS):
@@ -511,7 +545,6 @@ func _find_full_rows() -> Array:
 	return rows
 
 
-## 去掉指定行，上面的行整体下落，顶部补空行
 func _remove_rows(rows: Array) -> void:
 	var remaining: Array = []
 	for row in range(ROWS):
@@ -527,7 +560,6 @@ func _remove_rows(rows: Array) -> void:
 	board = remaining
 
 
-## 兼容旧调用：直接消除所有满行并返回行数（不等动画）
 func _clear_full_rows() -> int:
 	var rows := _find_full_rows()
 	if rows.is_empty():
@@ -551,34 +583,46 @@ func _end_game(success: bool) -> void:
 
 	if status_label != null:
 		if success:
-			status_label.text = "城墙守住了！消行 %d，得分 %d" % [lines, score]
+			status_label.text = "城墙修复 · 消行 %d · 得分 %d" % [lines, score]
 		else:
-			status_label.text = "方砖堆到顶了，消行 %d，得分 %d" % [lines, score]
+			status_label.text = "方砖堆到顶了 · 消行 %d · 得分 %d" % [lines, score]
 
 	_play("win" if success else "lose")
 	_redraw()
-	_show_result(success)
+
+	if success:
+		# 先演一段「砖瓦归城」，演完再弹结算；演出期间收起界面，画面才干净
+		_victory_t = 0.0
+		if ui_root != null:
+			ui_root.visible = false
+		if overlay != null:
+			overlay.visible = true
+			overlay.queue_redraw()
+	else:
+		_show_result(false)
 
 
-## 结算面板：先弹出来，由玩家决定何时结束。
-## 管理器收到 game_finished 后只等 0.9 秒就自动收起，所以信号必须等玩家确认再发。
 func _show_result(success: bool) -> void:
 	if result_panel == null:
-		# 没有界面（纯逻辑测试环境）时退回旧行为，直接上报
 		game_finished.emit(GAME_ID, success)
 		return
+
+	if overlay != null:
+		overlay.visible = false
+	if ui_root != null:
+		ui_root.visible = true
 
 	var stats := [
 		["得分", str(score)],
 		["消除行数", "%d / %d" % [lines, target_lines]],
 		["到达等级", str(level)],
-		["用时", MinigameUI.format_time(elapsed)],
+		["用时", AncientTheme.format_time(elapsed)],
 	]
 
 	if success:
 		result_panel.present(
 			"城墙守住了",
-			"砖石归位，这一段旧事替你记下了",
+			"一砖一瓦，皆是守望",
 			true,
 			stats,
 			"再来一局",
@@ -606,7 +650,6 @@ func _on_result_exit() -> void:
 	_clearing = false
 	if result_panel != null:
 		result_panel.dismiss()
-	# 本次会话里赢过就按通关上报，别因为多玩一局把已拿到的进度弄丢
 	if _ever_won:
 		game_finished.emit(GAME_ID, true)
 	else:
@@ -620,7 +663,6 @@ func _request_exit() -> void:
 	running = false
 	if result_panel != null:
 		result_panel.dismiss()
-	# 本次会话赢过就直接按通关上报，否则算放弃
 	if _ever_won:
 		game_finished.emit(GAME_ID, true)
 	else:
@@ -635,91 +677,106 @@ func _play(sound: String, extra_db: float = 0.0) -> void:
 # ================================================================ 界面
 
 func _build_ui() -> void:
-	# 绢本黄昏底的背景：暖金天光 + 藕粉花影 + 飘落花瓣
-	var bg := SilkBackground.new()
-	bg.style = SilkBackground.Style.SHEET
-	add_child(bg)
+	add_child(FortScene.new())
+
+	# 环境花瓣：密度压得很低，且不接收鼠标
+	var petals := AmbientParticles.new()
+	petals.kind = AmbientParticles.Kind.PETALS
+	petals.area = Rect2(Vector2.ZERO, Vector2(1080, 608))
+	petals.density = 0.55
+	petals.tint = AncientTheme.BLUSH
+	add_child(petals)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
+	ui_root = center
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	center.add_child(column)
+
+	# --- 顶部标题 ---
+	var title := GameTitle.new()
+	title.text = "永昌堡 · 城砖"
+	title.custom_minimum_size = Vector2(0, 46)
+	title.ornament_length = 108.0
+	column.add_child(title)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 26)
-	center.add_child(row)
+	row.add_theme_constant_override("separation", 14)
+	column.add_child(row)
 
-	# --- 左：标题 + 棋盘 ---
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 8)
-	row.add_child(left)
+	# --- 棋盘（含外壳）---
+	board_frame = _build_board_frame()
+	row.add_child(board_frame)
 
-	title_label = MinigameUI.make_label("永昌堡 · 城砖", 26, MinigameUI.INK)
-	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	left.add_child(title_label)
+	# --- 数据列 ---
+	var stats_col := VBoxContainer.new()
+	stats_col.add_theme_constant_override("separation", 8)
+	stats_col.custom_minimum_size = Vector2(238, 0)
+	stats_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(stats_col)
 
-	board_view = BoardView.new()
-	board_view.host = self
-	board_view.custom_minimum_size = Vector2(COLS * CELL, ROWS * CELL)
-	left.add_child(board_view)
+	stat_score = _add_stat_panel(stats_col, "得分", StatDisplay.Kind.TROPHY, 74.0, false)
+	stat_lines = _add_stat_panel(stats_col, "消行", StatDisplay.Kind.BRICK, 98.0, true)
+	stat_level = _add_stat_panel(stats_col, "等级", StatDisplay.Kind.STAR, 74.0, false)
 
-	# --- 右：数据 + 预览 + 说明（墨绿卡片，与书房 HUD 同色） ---
-	var right := VBoxContainer.new()
-	right.add_theme_constant_override("separation", 10)
-	right.custom_minimum_size = Vector2(224, 0)
-	row.add_child(right)
+	# 下一块
+	var next_panel := AncientPanel.new()
+	next_panel.title = "下一块城砖"
+	next_panel.header_h = 24.0
+	next_panel.custom_minimum_size = Vector2(238, 136)
+	stats_col.add_child(next_panel)
 
-	var panel := MinigameUI.make_ink_panel()
-	right.add_child(panel)
-
-	var stats := VBoxContainer.new()
-	stats.add_theme_constant_override("separation", 6)
-	panel.add_child(stats)
-
-	score_label = _make_stat(stats, "得分：0")
-	lines_label = _make_stat(stats, "消行：0 / %d" % TARGET_LINES)
-	level_label = _make_stat(stats, "等级：1")
-
-	# 下一个方块预览
-	var next_panel := MinigameUI.make_ink_panel()
-	right.add_child(next_panel)
-
-	var next_box := VBoxContainer.new()
-	next_box.add_theme_constant_override("separation", 4)
-	next_panel.add_child(next_box)
-
-	var next_title := MinigameUI.make_label("下一个", SharedUI.FONT_SMALL, MinigameUI.SAND)
-	next_box.add_child(next_title)
-
+	var next_holder := CenterContainer.new()
+	next_panel.body.add_child(next_holder)
 	next_view = NextPieceView.new()
 	next_view.host = self
 	next_view.custom_minimum_size = Vector2(PREVIEW_BOX * PREVIEW_CELL, PREVIEW_BOX * PREVIEW_CELL)
-	next_box.add_child(next_view)
+	next_holder.add_child(next_view)
 
-	# 状态提示在卡片之外，落在纸面上，必须用墨色才看得清
-	status_label = MinigameUI.make_label(" ", SharedUI.FONT_SMALL, MinigameUI.INK_SOFT)
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.custom_minimum_size = Vector2(200, 52)
-	right.add_child(status_label)
+	# --- 右列：操作说明 + 退出 ---
+	var help_col := VBoxContainer.new()
+	help_col.add_theme_constant_override("separation", 10)
+	help_col.custom_minimum_size = Vector2(252, 0)
+	help_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(help_col)
 
-	var help := MinigameUI.make_label(
-		"← →  移动\n↑ / W  旋转\n↓ / S  软降\n空格  直落\nR  重开　Esc  退出",
-		SharedUI.FONT_SMALL,
-		MinigameUI.INK_FAINT
-	)
-	right.add_child(help)
+	help_panel = AncientPanel.new()
+	help_panel.title = "操作说明"
+	help_panel.header_h = 26.0
+	help_panel.custom_minimum_size = Vector2(252, 268)
+	help_col.add_child(help_panel)
 
-	restart_button = MinigameUI.make_paper_button("再来一局", SharedUI.FONT_BODY)
-	restart_button.visible = false
-	restart_button.pressed.connect(start_game)
-	right.add_child(restart_button)
+	var keys := VBoxContainer.new()
+	keys.add_theme_constant_override("separation", 3)
+	help_panel.body.add_child(keys)
+	_add_key_row(keys, ["←", "→"], "左右移动")
+	_add_key_row(keys, ["↑", "W"], "旋转")
+	_add_key_row(keys, ["↓", "S"], "软降")
+	_add_key_row(keys, ["Space"], "直接下落")
+	_add_key_row(keys, ["R"], "重新开始")
+	_add_key_row(keys, ["Esc"], "退出")
 
-	var exit_button := MinigameUI.make_paper_button("离开", SharedUI.FONT_BODY, MinigameUI.CINNABAR)
-	exit_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	exit_button.custom_minimum_size = Vector2(132, 42)
+	var exit_button := AncientButton.new()
+	exit_button.text = "退 出 游 戏"
+	exit_button.custom_minimum_size = Vector2(252, 36)
 	exit_button.pressed.connect(_request_exit)
-	right.add_child(exit_button)
+	help_col.add_child(exit_button)
 
-	# 音效与结算面板：最后添加，保证面板盖在所有内容之上
+	# 状态提示：放在按钮下面，一行小字
+	status_label = Label.new()
+	status_label.text = " "
+	status_label.add_theme_font_override("font", AncientTheme.body_font())
+	status_label.add_theme_font_size_override("font_size", AncientTheme.F_HINT)
+	status_label.add_theme_color_override("font_color", AncientTheme.TEXT_DIM)
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.custom_minimum_size = Vector2(252, 16)
+	help_col.add_child(status_label)
+
+	# 音效、结算面板、通关演出
 	sfx = MinigameSfx.new()
 	add_child(sfx)
 
@@ -728,24 +785,61 @@ func _build_ui() -> void:
 	result_panel.exit_pressed.connect(_on_result_exit)
 	add_child(result_panel)
 
-	# 项目默认字体不含中文，统一换成系统字体；标题单独用衬线体
-	MinigameUI.apply_font_to_tree(self)
-	title_label.add_theme_font_override("font", MinigameUI.serif_font())
+	overlay = VictoryOverlay.new()
+	overlay.host = self
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.visible = false
+	add_child(overlay)
 
 
-func _make_stat(parent: Node, text: String) -> Label:
-	var label := MinigameUI.make_label(text, SharedUI.FONT_BODY, MinigameUI.CREAM)
-	parent.add_child(label)
-	return label
+func _build_board_frame() -> Control:
+	var frame := BoardFrame.new()
+	frame.host = self
+	frame.custom_minimum_size = Vector2(
+		COLS * CELL + FRAME_PAD * 2.0,
+		ROWS * CELL + FRAME_PAD * 2.0
+	)
+	board_view = BoardView.new()
+	board_view.host = self
+	board_view.position = Vector2(FRAME_PAD, FRAME_PAD)
+	board_view.size = Vector2(COLS * CELL, ROWS * CELL)
+	board_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(board_view)
+	return frame
+
+
+func _add_stat_panel(parent: Node, title: String, kind: StatDisplay.Kind, height: float, with_bar: bool) -> StatDisplay:
+	# 面板不再单独画标题：图标 + 标签 + 数值本身已经把事说清楚了，
+	# 再叠一层面板标题会挤成两行字
+	var panel := AncientPanel.new()
+	panel.header_h = 0.0
+	panel.custom_minimum_size = Vector2(238, height)
+	parent.add_child(panel)
+
+	var stat := StatDisplay.new()
+	stat.kind = kind
+	stat.label = title
+	stat.value = "0"
+	stat.show_bar = with_bar
+	panel.body.add_child(stat)
+	return stat
+
+
+func _add_key_row(parent: Node, keys: Array, desc: String) -> void:
+	var hint := KeyHint.new()
+	hint.keys = keys
+	hint.desc = desc
+	parent.add_child(hint)
 
 
 func _refresh_hud() -> void:
-	if score_label != null:
-		score_label.text = "得分：%d" % score
-	if lines_label != null:
-		lines_label.text = "消行：%d / %d" % [lines, target_lines]
-	if level_label != null:
-		level_label.text = "等级：%d" % level
+	if stat_score != null:
+		stat_score.value = str(score)
+	if stat_lines != null:
+		stat_lines.value = "%d / %d" % [lines, target_lines]
+	if stat_level != null:
+		stat_level.value = str(level)
 
 
 func _redraw() -> void:
@@ -753,144 +847,185 @@ func _redraw() -> void:
 		board_view.queue_redraw()
 	if next_view != null:
 		next_view.queue_redraw()
+	if board_frame != null:
+		board_frame.queue_redraw()
 
 
-# ================================================================ 绘制
+# ================================================================ 绘制：棋盘
 
 func _draw_board(canvas: CanvasItem) -> void:
 	var width := COLS * CELL
 	var height := ROWS * CELL
-	var board_rect := Rect2(Vector2.ZERO, Vector2(width, height))
 
-	canvas.draw_rect(board_rect, COLOR_BOARD_BG, true)
-	# 绢面受光：顶上一抹暖、底下一层冷，整块才不是死白
-	canvas.draw_polygon(
-		PackedVector2Array([
-			Vector2(0.0, 0.0),
-			Vector2(width, 0.0),
-			Vector2(width, height),
-			Vector2(0.0, height),
-		]),
-		PackedColorArray([
-			Color(1.0, 0.84, 0.58, 0.16),
-			Color(1.0, 0.84, 0.58, 0.16),
-			Color(0.62, 0.52, 0.78, 0.10),
-			Color(0.62, 0.52, 0.78, 0.10),
-		])
-	)
-	_draw_wall_backdrop(canvas, width, height)
-	_draw_grid(canvas, width, height)
+	# 内部底板：上暖下冷的深紫，压一层极淡的宣纸纹理
+	AncientDecor.vgrad(canvas, Rect2(0, 0, width, height), BOARD_FILL_TOP, BOARD_FILL_BOTTOM)
+	_draw_paper_grain(canvas, width, height)
+
+	# 网格
+	for col in range(COLS + 1):
+		canvas.draw_line(Vector2(col * CELL, 0), Vector2(col * CELL, height), GRID_LINE, 1.0)
+	for row in range(ROWS + 1):
+		canvas.draw_line(Vector2(0, row * CELL), Vector2(width, row * CELL), GRID_LINE, 1.0)
+
+	# 消行进度：t=0 起裂，t=0.55 后化作碎片
+	var t := 0.0
+	if _clearing:
+		t = clampf(1.0 - _clear_timer / CLEAR_TIME, 0.0, 1.0)
 
 	# 已锁定的砖
 	for row in range(ROWS):
+		var shake := Vector2.ZERO
+		if _clearing and _flash_rows.has(row) and t > 0.18 and t < 0.5:
+			shake = Vector2(sin(t * 90.0) * 1.3, 0.0)
 		for col in range(COLS):
 			var value: int = board[row][col]
 			if value > 0:
-				_draw_brick(canvas, col, row, PIECE_COLORS[value - 1])
+				var fade := 1.0
+				if _clearing and _flash_rows.has(row):
+					fade = 1.0 - clampf((t - 0.62) / 0.22, 0.0, 1.0)
+				_draw_brick(canvas, col, row, PIECE_COLORS[value - 1], shake, fade)
+
+	# 裂纹：金线在满行里蔓开，先暗后亮；同时整行泛一层暖光
+	if _clearing and t < 0.62:
+		var ca := clampf(t / 0.22, 0.0, 1.0)
+		var glow := clampf((t - 0.22) / 0.2, 0.0, 1.0)
+		for row in _flash_rows:
+			canvas.draw_rect(Rect2(0.0, row * CELL, width, CELL), Color(1.0, 0.82, 0.50, 0.11 * glow), true)
+			_draw_cracks(canvas, row, ca, glow)
 
 	# 幽灵落点（画在实际方块下面）
 	if piece_type > 0 and running:
 		_draw_ghost(canvas)
 
 	# 正在下落的方块
-	if piece_type > 0 and (running or _clearing) and not game_over:
+	if piece_type > 0 and (running or _clearing) and not game_over and _victory_t < 0.0:
 		var color: Color = PIECE_COLORS[piece_type - 1]
 		for cell in piece_cells:
 			var bx: int = piece_pos.x + cell.x
 			var by: int = piece_pos.y + cell.y
 			if by >= 0:
-				_draw_brick(canvas, bx, by, color)
+				_draw_brick(canvas, bx, by, color, Vector2.ZERO, 1.0)
 
-	# 消行闪白（纸面上用接近纯白的暖白，闪完就消失）
-	if _clearing:
-		var ratio: float = clampf(_clear_timer / CLEAR_FLASH_TIME, 0.0, 1.0)
-		for row in _flash_rows:
-			canvas.draw_rect(Rect2(0, row * CELL, width, CELL), Color(1.0, 0.99, 0.93, 0.88 * ratio), true)
-
-	# 双线版框，像古籍页面的边栏
-	canvas.draw_rect(board_rect, COLOR_FRAME, false, 2.0)
-	canvas.draw_rect(board_rect.grow(-4.0), MinigameUI.with_alpha(COLOR_FRAME, 0.45), false, 1.0)
-	_draw_merlons(canvas, width)
-	_draw_seal(canvas, width, height)
-
-
-## 城墙背景：淡墨砖缝 + 底部城门拱
-func _draw_wall_backdrop(canvas: CanvasItem, width: float, height: float) -> void:
-	var brick_h := 40.0
-	var brick_w := 64.0
-	var course := 0
-	var y := 0.0
-	while y < height:
-		canvas.draw_line(Vector2(0, y), Vector2(width, y), COLOR_BACKDROP, 1.0)
-		var x := 0.0 if course % 2 == 0 else brick_w * 0.5
-		while x < width:
-			canvas.draw_line(Vector2(x, y), Vector2(x, minf(y + brick_h, height)), COLOR_BACKDROP, 1.0)
-			x += brick_w
-		y += brick_h
-		course += 1
-
-	# 底部城门：两根门柱 + 半圆拱，墨线线描
-	var gate_w := width * 0.36
-	var gate_h := 74.0
-	var cx := width * 0.5
-	var top := height - gate_h
-	canvas.draw_line(Vector2(cx - gate_w * 0.5, height), Vector2(cx - gate_w * 0.5, top + gate_w * 0.5), COLOR_DECOR, 1.5)
-	canvas.draw_line(Vector2(cx + gate_w * 0.5, height), Vector2(cx + gate_w * 0.5, top + gate_w * 0.5), COLOR_DECOR, 1.5)
-	canvas.draw_arc(Vector2(cx, top + gate_w * 0.5), gate_w * 0.5, PI, TAU, 24, COLOR_DECOR, 1.5)
+	# 碎片：从砖块位置向上飘散，越飘越淡
+	if _clearing and t > 0.52:
+		for sh in _shards:
+			var local := clampf((t - 0.52 - float(sh["delay"])) / 0.42, 0.0, 1.0)
+			if local <= 0.0:
+				continue
+			var pos: Vector2 = sh["pos"] + (sh["vel"] as Vector2) * local * 1.35
+			var sz: Vector2 = sh["size"]
+			var a: float = (1.0 - local) * 0.92
+			var col := Color(1.0, 0.86, 0.58, a)
+			canvas.draw_rect(Rect2(pos, sz), col, true)
 
 
-func _draw_grid(canvas: CanvasItem, width: float, height: float) -> void:
-	for col in range(COLS + 1):
-		canvas.draw_line(Vector2(col * CELL, 0), Vector2(col * CELL, height), COLOR_GRID, 1.0)
-	for row in range(ROWS + 1):
-		canvas.draw_line(Vector2(0, row * CELL), Vector2(width, row * CELL), COLOR_GRID, 1.0)
+## 极淡的纸面颗粒：几十个点，不代表任何图案，只是让大块深色不发死
+func _draw_paper_grain(canvas: CanvasItem, width: float, height: float) -> void:
+	for i in range(70):
+		var x := _hash01(i, 3) * width
+		var y := _hash01(i, 7) * height
+		canvas.draw_circle(Vector2(x, y), 0.9, Color(1.0, 0.94, 0.84, 0.020))
 
 
-## 顶部箭垛：墨色短垛，压在版框上沿之外
-func _draw_merlons(canvas: CanvasItem, width: float) -> void:
-	var step := CELL * 2.0
-	var x := step * 0.5
-	while x + CELL * 0.7 <= width:
-		canvas.draw_line(Vector2(x, -5.0), Vector2(x + CELL * 0.66, -5.0), COLOR_DECOR, 4.0)
-		x += step
+## 稳定伪随机（同一格永远得到同一个值，避免颗粒闪烁）
+func _hash01(a: int, b: int) -> float:
+	var h := (a * 73856093) ^ (b * 19349663)
+	h = (h ^ (h >> 13)) * 1274126177
+	return float(absi(h) % 10007) / 10007.0
 
 
-## 右下角的朱砂小印，给整张纸一点「藏书章」的意思
-func _draw_seal(canvas: CanvasItem, width: float, height: float) -> void:
-	var side := 17.0
-	var pos := Vector2(width - side - 8.0, height - side - 8.0)
-	var c := MinigameUI.with_alpha(MinigameUI.CINNABAR, 0.55)
-	canvas.draw_rect(Rect2(pos, Vector2(side, side)), c, false, 1.5)
-	canvas.draw_rect(Rect2(pos + Vector2(3.5, 3.5), Vector2(side - 7.0, side - 7.0)), MinigameUI.with_alpha(MinigameUI.CINNABAR, 0.32), true)
+## 一块城砖：石面 + 倒角 + 左上受光 + 右下阴影 + 中央浅浮雕
+func _draw_brick(canvas: CanvasItem, col: int, row: int, color: Color, shake: Vector2, fade: float = 1.0) -> void:
+	if fade <= 0.02:
+		return
+	var x := col * CELL + 1.2 + shake.x
+	var y := row * CELL + 1.2 + shake.y
+	var rect := Rect2(x, y, CELL - 2.4, CELL - 2.4)
+	var c := color if fade >= 1.0 else Color(color.r, color.g, color.b, color.a * fade)
+
+	# 右下投影：砖块之间的缝，让每块独立
+	canvas.draw_rect(Rect2(rect.position + Vector2(1.6, 1.8), rect.size), Color(0.05, 0.04, 0.08, 0.55 * fade), true)
+
+	# 石面：本体 + 竖向微渐变（上亮下暗），对比压小一点才像石不像糖
+	AncientDecor.vgrad(canvas, rect, Color(c.r, c.g, c.b, 0.98 * fade), Color(c.r * 0.88, c.g * 0.88, c.b * 0.88, 0.98 * fade))
+
+	# 倒角：左上受光，右下压深
+	canvas.draw_line(rect.position + Vector2(1.0, 1.0), Vector2(rect.end.x - 1.0, rect.position.y + 1.0), Color(1, 1, 1, 0.17 * fade), 1.0)
+	canvas.draw_line(rect.position + Vector2(1.0, 1.0), Vector2(rect.position.x + 1.0, rect.end.y - 1.0), Color(1, 1, 1, 0.10 * fade), 1.0)
+	canvas.draw_line(Vector2(rect.position.x + 1.0, rect.end.y - 1.0), Vector2(rect.end.x - 1.0, rect.end.y - 1.0), Color(0, 0, 0, 0.32 * fade), 1.0)
+	canvas.draw_line(Vector2(rect.end.x - 1.0, rect.position.y + 1.0), Vector2(rect.end.x - 1.0, rect.end.y - 1.0), Color(0, 0, 0, 0.24 * fade), 1.0)
+
+	# 独立的深色轮廓
+	canvas.draw_rect(rect, Color(0.06, 0.05, 0.08, 0.62 * fade), false, 1.0)
+
+	# 浅浮雕：一道横向凿线 + 左上角一小块磨痕，像被砌过、被摸过的旧砖
+	var gy := rect.position.y + rect.size.y * 0.42
+	canvas.draw_line(
+		Vector2(rect.position.x + 4.0, gy),
+		Vector2(rect.end.x - 4.0, gy),
+		Color(0, 0, 0, 0.16 * fade),
+		1.0
+	)
+	canvas.draw_line(
+		Vector2(rect.position.x + 4.0, gy - 1.0),
+		Vector2(rect.end.x - 4.0, gy - 1.0),
+		Color(1, 1, 1, 0.10 * fade),
+		1.0
+	)
+	canvas.draw_line(
+		Vector2(rect.position.x + 3.6, rect.position.y + 3.6),
+		Vector2(rect.position.x + rect.size.x * 0.44, rect.position.y + 3.6),
+		Color(1, 1, 1, 0.13 * fade),
+		1.4
+	)
+
+	# 石材颗粒：每格固定位置，不会闪；亮粒与暗坑各来几颗
+	for i in range(5):
+		var px := rect.position.x + 3.0 + _hash01(col * 7 + i, row * 11) * (rect.size.x - 6.0)
+		var py := rect.position.y + 3.0 + _hash01(col * 3, row * 13 + i) * (rect.size.y - 6.0)
+		if i < 3:
+			canvas.draw_circle(Vector2(px, py), 0.7, Color(1, 1, 1, 0.09 * fade))
+		else:
+			canvas.draw_circle(Vector2(px, py), 0.9, Color(0, 0, 0, 0.12 * fade))
 
 
-## 一块砖：纸面上的暖色印块，深墨描边 + 错缝砖纹
-func _draw_brick(canvas: CanvasItem, col: int, row: int, color: Color) -> void:
-	var rect := Rect2(col * CELL + 1.5, row * CELL + 1.5, CELL - 3.0, CELL - 3.0)
-	canvas.draw_rect(rect, color, true)
+## 满行裂纹：一条主裂 + 两条分叉，先暗后亮（glow 控制发光）
+func _draw_cracks(canvas: CanvasItem, row: int, alpha: float, glow: float) -> void:
+	var row_y := row * CELL
+	for col in range(COLS):
+		var x0 := col * CELL
+		var seed_a := col * 17 + row * 5
+		# 七段折线：每段的上下起伏都另取一个种子，裂纹才不会一格一格重样
+		var pts := PackedVector2Array()
+		var seg_n := 7
+		for i in range(seg_n):
+			var u := float(i) / float(seg_n - 1)
+			var px := x0 + 2.0 + u * (CELL - 4.0)
+			var jitter := (_hash01(seed_a, 10 + i) - 0.5) * CELL * 0.46
+			pts.append(Vector2(px, row_y + CELL * 0.5 + jitter))
+		var col_lo := Color(1.0, 0.74, 0.36, 0.42 * alpha)
+		var col_hi := Color(1.0, 0.90, 0.66, (0.40 + 0.60 * glow) * alpha)
+		canvas.draw_polyline(pts, col_lo, 1.0 + glow * 0.8, true)
+		if glow > 0.05:
+			canvas.draw_polyline(pts, Color(col_hi.r, col_hi.g, col_hi.b, col_hi.a * glow), 1.8 * glow, true)
+		# 分叉：从中间某一段再岔出去一小截
+		var mid_i := 2 + int(_hash01(seed_a, 30) * 3.0)
+		var mid: Vector2 = pts[mid_i]
+		var dir := -1.0 if _hash01(seed_a, 31) > 0.5 else 1.0
+		canvas.draw_line(
+			mid,
+			mid + Vector2(CELL * 0.12 * dir, CELL * (0.22 + 0.14 * _hash01(seed_a, 32))),
+			Color(1.0, 0.84, 0.54, 0.26 * alpha * (0.4 + glow)),
+			1.0,
+			true
+		)
 
-	var mortar := color.darkened(0.40)
-	var mid_y := rect.position.y + rect.size.y * 0.5
-	canvas.draw_line(Vector2(rect.position.x, mid_y), Vector2(rect.end.x, mid_y), mortar, 1.0)
 
-	# 错缝：相邻行砖缝错开
-	var ratio := 0.5 if row % 2 == 0 else 0.28
-	var vx_top := rect.position.x + rect.size.x * ratio
-	canvas.draw_line(Vector2(vx_top, rect.position.y), Vector2(vx_top, mid_y), mortar, 1.0)
-	var vx_bottom := rect.position.x + rect.size.x * (1.0 - ratio)
-	canvas.draw_line(Vector2(vx_bottom, mid_y), Vector2(vx_bottom, rect.end.y), mortar, 1.0)
-
-	# 上沿受光、下沿落影，都克制一点，避免在纸上太「塑料」
-	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 2.0)), color.lightened(0.18), true)
-	canvas.draw_rect(Rect2(rect.position + Vector2(0, rect.size.y - 2.0), Vector2(rect.size.x, 2.0)), color.darkened(0.26), true)
-	canvas.draw_rect(rect, color.darkened(0.55), false, 1.0)
-
-
-## 幽灵落点：淡墨填充 + 虚线框，一眼看出是「预告」不是实体砖
+## 幽灵落点：虚线框 + 极淡填充，一眼看出是「预告」
 func _draw_ghost(canvas: CanvasItem) -> void:
 	var ghost := _ghost_position()
 	if ghost == piece_pos:
-		return  # 已经贴底，画了也重叠
+		return
 
 	for cell in piece_cells:
 		var bx: int = ghost.x + cell.x
@@ -898,30 +1033,12 @@ func _draw_ghost(canvas: CanvasItem) -> void:
 		if by < 0:
 			continue
 		var rect := Rect2(bx * CELL + 3.5, by * CELL + 3.5, CELL - 7.0, CELL - 7.0)
-		canvas.draw_rect(rect, COLOR_GHOST, true)
-		_dashed_rect(canvas, rect, COLOR_GHOST_EDGE, 3.5, 3.0)
+		canvas.draw_rect(rect, GHOST_FILL, true)
+		AncientDecor.dashed_rect(canvas, rect, GHOST_EDGE, 3.5, 3.0)
 
 
-func _dashed_rect(canvas: CanvasItem, rect: Rect2, color: Color, dash: float, gap: float) -> void:
-	_dashed_line(canvas, rect.position, Vector2(rect.end.x, rect.position.y), color, dash, gap)
-	_dashed_line(canvas, Vector2(rect.end.x, rect.position.y), rect.end, color, dash, gap)
-	_dashed_line(canvas, rect.end, Vector2(rect.position.x, rect.end.y), color, dash, gap)
-	_dashed_line(canvas, Vector2(rect.position.x, rect.end.y), rect.position, color, dash, gap)
+# ================================================================ 绘制：预览
 
-
-func _dashed_line(canvas: CanvasItem, from: Vector2, to: Vector2, color: Color, dash: float, gap: float) -> void:
-	var total := from.distance_to(to)
-	if total <= 0.01:
-		return
-	var dir := (to - from) / total
-	var pos := 0.0
-	while pos < total:
-		var seg := minf(dash, total - pos)
-		canvas.draw_line(from + dir * pos, from + dir * (pos + seg), color, 1.0)
-		pos += dash + gap
-
-
-## 预览区绘制
 func _draw_next(canvas: CanvasItem) -> void:
 	if next_type <= 0:
 		return
@@ -932,21 +1049,77 @@ func _draw_next(canvas: CanvasItem) -> void:
 	var offset_x: float = (PREVIEW_BOX - box) * 0.5 * PREVIEW_CELL
 	var offset_y: float = (PREVIEW_BOX - box) * 0.5 * PREVIEW_CELL
 
+	# 轻微呼吸：整块上下浮动 0.8px，不妨碍辨认形状
+	var breathe := sin(_flow * TAU) * 0.8
+
 	for cell in cells:
 		var rect := Rect2(
-			offset_x + cell.x * PREVIEW_CELL + 1.5,
-			offset_y + cell.y * PREVIEW_CELL + 1.5,
-			PREVIEW_CELL - 3.0,
-			PREVIEW_CELL - 3.0
+			offset_x + cell.x * PREVIEW_CELL + 1.0,
+			offset_y + cell.y * PREVIEW_CELL + 1.0 + breathe,
+			PREVIEW_CELL - 2.0,
+			PREVIEW_CELL - 2.0
 		)
-		canvas.draw_rect(rect, color, true)
-		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 1.5)), color.lightened(0.18), true)
-		canvas.draw_rect(rect, color.darkened(0.55), false, 1.0)
+		canvas.draw_rect(Rect2(rect.position + Vector2(1.2, 1.4), rect.size), Color(0.05, 0.04, 0.08, 0.5), true)
+		AncientDecor.vgrad(canvas, rect, color, color.darkened(0.18))
+		canvas.draw_rect(rect, Color(0.06, 0.05, 0.08, 0.6), false, 1.0)
+		canvas.draw_line(rect.position + Vector2(1.0, 1.0), Vector2(rect.end.x - 1.0, rect.position.y + 1.0), Color(1, 1, 1, 0.22), 1.0)
+		canvas.draw_circle(rect.get_center(), PREVIEW_CELL * 0.13, Color(color.r * 1.25, color.g * 1.25, color.b * 1.25, 0.20))
 
 
 # ================================================================ 内部视图类
 
-## 棋盘视图：只负责转调绘制，状态全部留在 TetrisFort 里
+## 棋盘外壳：切角铜框 + 双金边 + 四角回纹 + 流光
+class BoardFrame extends Control:
+	var host: Control
+	var _flow := 0.0
+
+	func _ready() -> void:
+		set_process(true)
+
+	func _process(delta: float) -> void:
+		_flow = fposmod(_flow + delta * 0.22, 1.0)
+		# 只有消行 / 通关时才让边框发光流动，平时保持安静
+		if host != null and (host.get("_clearing") == true or host.get("_victory_t") >= 0.0):
+			queue_redraw()
+
+	func _draw() -> void:
+		var rect := Rect2(Vector2.ZERO, size)
+		var glow := 0.0
+		if host != null:
+			if host.get("_clearing") == true:
+				glow = 1.0
+			elif host.get("_victory_t") >= 0.0:
+				glow = 1.0
+
+		# 外框底板：深铜色，比棋盘更暗
+		AncientDecor.cut_panel(self, rect, Color(0.14, 0.11, 0.18, 0.94), AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.72), 12.0, 1.4, glow)
+
+		# 内凹槽：压深一圈，棋盘才像嵌进去的
+		var inner := Rect2(
+			Vector2(TetrisFort.FRAME_PAD - 4.0, TetrisFort.FRAME_PAD - 4.0),
+			size - Vector2((TetrisFort.FRAME_PAD - 4.0) * 2.0, (TetrisFort.FRAME_PAD - 4.0) * 2.0)
+		)
+		AncientDecor.cut_panel(self, inner, Color(0.06, 0.05, 0.09, 0.55), AncientTheme.alpha(AncientTheme.LAMP, 0.22 + glow * 0.3), 8.0, 1.0)
+
+		# 四角回纹
+		AncientDecor.fret_corners(self, rect, 16.0, AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.62 + glow * 0.3), 5.0, 1.2)
+
+		# 内沿暖金描边（棋盘内容压在上面，所以只在外壳内缘画）
+		var lip := inner.grow(1.5)
+		var lip_pts := AncientDecor.cut_rect(lip, 8.0)
+		var lip_closed := lip_pts.duplicate()
+		lip_closed.append(lip_pts[0])
+		draw_polyline(lip_closed, AncientTheme.alpha(AncientTheme.LAMP, 0.30 + glow * 0.45), 1.4, true)
+
+		# 流光：只在强调态
+		if glow > 0.5:
+			AncientDecor.flow_edge(self, rect.grow(-2.0), _flow, AncientTheme.LAMP, 0.20, 1.8)
+
+		# 右下角朱砂印
+		AncientDecor.seal(self, Vector2(size.x - 22.0, size.y - 22.0), 13.0, AncientTheme.ROUGE, 0.45)
+
+
+## 棋盘视图：只负责转调绘制
 class BoardView extends Control:
 	var host: Control
 
@@ -962,3 +1135,113 @@ class NextPieceView extends Control:
 	func _draw() -> void:
 		if host != null and host.has_method("_draw_next"):
 			host.call("_draw_next", self)
+
+
+## 通关演出：全屏暗下，城墙由碎片"砌"起来，再浮出题句
+class VictoryOverlay extends Control:
+	var host: Control
+
+	func _draw() -> void:
+		if host == null:
+			return
+		var t: float = host.get("_victory_t")
+		if t < 0.0:
+			return
+
+		var s := size
+		# 先压暗整个画面，UI 已在上层被隐藏
+		var dim := clampf(t * 1.8, 0.0, 0.78)
+		draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.04, 0.08, dim), true)
+
+		var wall_w := s.x * 0.30
+		var wall_h := s.y * 0.24
+		var base := Vector2(s.x * 0.5, s.y * 0.78)
+		var rise := clampf((t - 0.06) / 0.42, 0.0, 1.0)
+
+		# 地平线光：托住城墙，也把画面下半部提亮一点
+		AncientDecor.vgrad(self, Rect2(0.0, base.y - 26.0, s.x, s.y - base.y + 26.0),
+			Color(0, 0, 0, 0), Color(1.0, 0.72, 0.44, 0.13 * clampf((t - 0.10) / 0.5, 0.0, 1.0)))
+
+		if rise > 0.001:
+			var h := wall_h * rise
+			var top_y := base.y - h
+			var wall := Rect2(base.x - wall_w * 0.5, top_y, wall_w, h)
+
+			# 墙后一圈暖光，城墙才有"被灯照着"的轮廓
+			AncientDecor.soft_glow(self, Vector2(base.x, base.y - h * 0.5), wall_w * 0.86, Color(1.0, 0.72, 0.44), 14, 0.014 * rise)
+
+			# 墙体：上深下浅，底部靠地平线处透出暖意
+			AncientDecor.vgrad(self, wall, Color(0.075, 0.062, 0.095, 0.98), Color(0.135, 0.105, 0.135, 0.98))
+
+			# 砖缝：错缝排列，横缝压暗、缝上一道极淡高光
+			var row_h := 11.0
+			var seg := 22.0
+			var row := 0
+			var y := top_y + row_h
+			while y < base.y - 1.0:
+				draw_line(Vector2(wall.position.x + 1.0, y), Vector2(wall.end.x - 1.0, y), Color(0, 0, 0, 0.55 * rise), 1.0)
+				draw_line(Vector2(wall.position.x + 1.0, y + 1.0), Vector2(wall.end.x - 1.0, y + 1.0), Color(1.0, 0.84, 0.58, 0.085 * rise), 1.0)
+				var bx := wall.position.x + (seg * 0.5 if row % 2 == 0 else 0.0)
+				while bx < wall.end.x - 1.0:
+					draw_line(Vector2(bx, y - row_h), Vector2(bx, y), Color(0, 0, 0, 0.40 * rise), 1.0)
+					bx += seg
+				y += row_h
+				row += 1
+
+			# 垛口：墙长到一半以上才砌出来
+			if rise > 0.5:
+				var m := clampf((rise - 0.5) / 0.5, 0.0, 1.0)
+				var merlon := 15.0
+				var mx := wall.position.x
+				while mx < wall.end.x - 2.0:
+					var mw := minf(merlon, wall.end.x - mx)
+					var mr := Rect2(mx, top_y - 9.0 * m, mw, 9.0 * m)
+					draw_rect(mr, Color(0.055, 0.042, 0.075, 0.98), true)
+					draw_line(mr.position, Vector2(mr.end.x, mr.position.y), Color(1.0, 0.86, 0.60, 0.42 * m), 1.0)
+					mx += merlon + 7.0
+
+			# 墙顶金线
+			draw_line(Vector2(wall.position.x, top_y), Vector2(wall.end.x, top_y), Color(1.0, 0.86, 0.60, 0.62 * rise), 1.4)
+
+			# 门洞：拱形，里面透出一点暖黄，是"有人在守"的意思
+			var gate_w := minf(wall_w * 0.20, 34.0)
+			var gate_h := minf(h * 0.62, 40.0) * rise
+			if gate_h > 3.0:
+				var gx := base.x - gate_w * 0.5
+				var gy := base.y - gate_h
+				var arch := PackedVector2Array()
+				arch.append(Vector2(gx, base.y))
+				arch.append(Vector2(gx, gy + gate_w * 0.5))
+				for i in range(9):
+					var a := PI + PI * float(i) / 8.0
+					arch.append(Vector2(base.x + cos(a) * gate_w * 0.5, gy + gate_w * 0.5 + sin(a) * gate_w * 0.5))
+				arch.append(Vector2(gx + gate_w, base.y))
+				draw_colored_polygon(arch, Color(1.0, 0.78, 0.48, 0.26 * rise))
+				draw_polyline(arch, Color(1.0, 0.86, 0.60, 0.45 * rise), 1.0, true)
+
+		# 汇聚的碎片：由外向内收到墙顶，收束后化作一点金芒
+		var gather := clampf((t - 0.10) / 0.55, 0.0, 1.0)
+		var fade_out := clampf((t - 0.52) / 0.30, 0.0, 1.0)
+		if gather > 0.0 and fade_out < 1.0:
+			for i in range(56):
+				var ang := TAU * float(i) / 56.0 + float(i % 3) * 0.4
+				var radius := lerpf(400.0, 5.0, gather)
+				# 落点沿墙顶一字排开，碎片是"砌"上去的，不是堆成一团
+				var seed_x := float((i * 7919) % 1000) / 1000.0
+				var target := Vector2(base.x + (seed_x - 0.5) * wall_w * 0.92, base.y - wall_h * rise - 1.0)
+				var p := target + Vector2(cos(ang) * radius * 1.55, sin(ang) * radius * 0.62)
+				var a: float = (1.0 - fade_out) * (0.35 + 0.55 * gather)
+				draw_rect(Rect2(p, Vector2(2.2, 2.2)), Color(1.0, 0.86, 0.58, a), true)
+
+		# 题句
+		var text_alpha := clampf((t - 0.58) / 0.30, 0.0, 1.0)
+		if text_alpha > 0.01:
+			var f := AncientTheme.title_font()
+			var fs := 21
+			var line := "一砖一瓦，皆是守望。"
+			var tw := f.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+			var pos := Vector2((s.x - tw) * 0.5, s.y * 0.905 + (1.0 - text_alpha) * 10.0)
+			AncientDecor.soft_glow(self, Vector2(s.x * 0.5, pos.y - 7.0), tw * 0.85, Color(0.04, 0.03, 0.06), 16, 0.030 * text_alpha)
+			draw_string(f, pos + Vector2(0.8, 0.8), line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, AncientTheme.alpha(AncientTheme.LAMP, 0.16 * text_alpha))
+			draw_string(f, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, Color(1.0, 0.93, 0.80, text_alpha))
+			AncientDecor.divider(self, Vector2(s.x * 0.5, pos.y + 15.0), 96.0, AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.55 * text_alpha))

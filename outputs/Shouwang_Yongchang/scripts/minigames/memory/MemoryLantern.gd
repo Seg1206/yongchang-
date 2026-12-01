@@ -16,16 +16,20 @@ const COLS := 4
 const PAIR_COUNT := 8
 const CARD_COUNT := ROWS * COLS
 
-## 卡面尺寸与间距（整体 318 × 398，适配 1080 × 608 的项目窗口）
-const CARD_SIZE := Vector2(68.0, 86.0)
+## 卡面尺寸与间距（4 × 4 共 323 × 395，适配 1080 × 608 的项目窗口）
+const CARD_SIZE := Vector2(74.0, 92.0)
 const CARD_GAP := 9
 
-## 不匹配时翻回的停留时间
-const FLIP_BACK_DELAY := 0.75
-## 最后一对配对成功到上报通关的停顿，让玩家看清结果
+## 不匹配时翻回的停留时间（含轻晃）
+const FLIP_BACK_DELAY := 0.78
+## 最后一对配对成功到通关演出的停顿
 const WIN_DELAY := 0.45
-## 单张卡翻转动画时长
-const FLIP_TIME := 0.14
+## 单张卡翻转动画时长：放大 → 翻转 → 复原
+const FLIP_TIME := 0.33
+## 通关演出总时长
+const VICTORY_TIME := 3.0
+## 顶部数据条宽度
+const HUD_WIDTH := 396.0
 
 ## 八种记忆物件（配八种墨彩，图案本身也是矢量的，不依赖字体认牌）
 ## 注意：卡背画的是灯笼，所以图案里不再放灯笼，避免正面与背面混淆
@@ -43,9 +47,10 @@ const TINTS := [
 	Color("#9c7a4c"), ## 铜钱：古铜
 ]
 
-## 牌面：正面是受光的绢，背面是夜色绢
-const CARD_FRONT := Color("#fbf1ea")
-const CARD_BACK := Color("#392c40")
+## 牌面：正面是宣纸，背面是暮紫绢
+const CARD_FRONT := Color("#F5E9D6")
+const CARD_BACK := Color("#3B3352")
+const CARD_BACK_DEEP := Color("#241E33")
 
 ## 牌堆：每个格子存图案编号
 var cards: Array[int] = []
@@ -77,11 +82,23 @@ var result_panel: MinigameResultPanel
 ## 本次会话是否通关过：重开后仍保留，避免手滑重玩把进度弄丢
 var _ever_won := false
 
-var hud_moves: Label
-var hud_pairs: Label
-var hud_time: Label
+var stat_moves: StatDisplay
+var stat_pairs: StatDisplay
+var stat_time: StatDisplay
 var status_label: Label
 var grid: GridContainer
+
+## 界面分层（由下到上）：背景 → 压暗层 → 内容 → 火花 → 题句
+var ui_root: Control
+var hint_label: Label
+var action_row: Control
+var dim: VictoryDim
+var spark: SparkLayer
+var vtext: VictoryText
+var back_button: AncientButton
+
+## 通关演出进度，< 0 表示没在演出
+var _victory_t := -1.0
 
 
 func _ready() -> void:
@@ -106,6 +123,18 @@ func start_game() -> void:
 	matched_pairs = 0
 	elapsed = 0.0
 	_picked.clear()
+	_victory_t = -1.0
+
+	if dim != null:
+		dim.progress = 0.0
+		dim.visible = false
+	if vtext != null:
+		vtext.visible = false
+		vtext.progress = 0.0
+	if spark != null:
+		spark.clear()
+	if status_label != null:
+		status_label.modulate = Color(1, 1, 1, 1)
 
 	face_up.clear()
 	matched.clear()
@@ -114,9 +143,10 @@ func start_game() -> void:
 		matched.append(false)
 
 	_generate_deck()
-	_refresh_views()
+	_refresh_views(false)
 	_update_hud()
 	_reset_status()
+	_deal_animation()
 	set_process(true)
 
 
@@ -147,6 +177,16 @@ func exit_game() -> void:
 
 
 func _process(delta: float) -> void:
+	if _victory_t >= 0.0:
+		if _victory_t < 1.0:
+			_victory_t = minf(1.0, _victory_t + delta / VICTORY_TIME)
+			if dim != null:
+				dim.progress = _victory_t
+			if vtext != null:
+				vtext.progress = _victory_t
+			if _victory_t >= 1.0:
+				_finish_victory()
+		return
 	if not game_active or completed or paused:
 		return
 	elapsed += delta
@@ -219,6 +259,16 @@ func _accept_pair(a: int, b: int) -> void:
 	_picked.clear()
 	_play("match")
 	_refresh_views()
+
+	# 配对成功的四处小动作：边缘金光（卡牌自己做）、上浮、光点连线、花瓣散开
+	if spark != null:
+		var ca := _card_center(a)
+		var cb := _card_center(b)
+		spark.burst(ca, 6, AncientTheme.LAMP, 24.0)
+		spark.burst(cb, 6, AncientTheme.LAMP, 24.0)
+		spark.link(ca, cb, 6)
+		spark.petals(ca.lerp(cb, 0.5), 8, AncientTheme.BLUSH)
+
 	_check_win()
 
 
@@ -226,14 +276,18 @@ func _reject_pair(a: int, b: int) -> void:
 	busy = true
 	_play("error")
 	var epoch := _epoch
+	# 先晃一晃，红边微光慢慢暗下去，再翻回背面（不震屏）
+	for idx: int in [a, b]:
+		if idx >= 0 and idx < _views.size():
+			_views[idx].reject()
 	await get_tree().create_timer(FLIP_BACK_DELAY).timeout
 	if epoch != _epoch or not game_active:
 		return
 	face_up[a] = false
 	face_up[b] = false
 	_picked.clear()
-	busy = false
 	_refresh_views()
+	busy = false
 
 
 func _check_win() -> void:
@@ -242,15 +296,70 @@ func _check_win() -> void:
 	completed = true
 	game_active = false
 	_ever_won = true
-	set_process(false)
 	_update_hud()
-	_show_status("八段旧事都记起来了", MinigameUI.CINNABAR)
+	_show_status("八段旧事都记起来了", AncientTheme.LAMP)
 	_play("win")
 	var epoch := _epoch
 	await get_tree().create_timer(WIN_DELAY).timeout
 	if epoch != _epoch:
 		return
+	_start_victory()
+
+
+## 通关演出：背景暗下，卡牌依次点亮，光点向中间汇聚，最后浮出题句
+func _start_victory() -> void:
+	_victory_t = 0.0
+	if dim != null:
+		dim.visible = true
+		dim.progress = 0.0
+	if vtext != null:
+		vtext.visible = true
+		vtext.progress = 0.0
+
+	for i in range(_views.size()):
+		var view: Control = _views[i]
+		var tw := create_tween()
+		tw.tween_interval(0.05 + 0.055 * float(i))
+		tw.tween_method(Callable(view, "_set_lit"), 0.0, 1.0, 0.45)
+
+	if spark != null:
+		spark.converge(_stage_center(), 40)
+
+	# 旧物慢慢退到暗处，只留一句话
+	if ui_root != null:
+		var fade := create_tween()
+		fade.tween_interval(VICTORY_TIME * 0.46)
+		fade.tween_property(ui_root, "modulate:a", 0.14, VICTORY_TIME * 0.24)
+
+
+func _finish_victory() -> void:
+	_victory_t = -1.0
+	if dim != null:
+		dim.visible = false
+	if vtext != null:
+		vtext.visible = false
+	if spark != null:
+		spark.clear()
+	if ui_root != null:
+		ui_root.modulate = Color(1, 1, 1, 1)
 	_show_result()
+
+
+## 舞台中心（全屏坐标系），通关演出的汇聚点
+func _stage_center() -> Vector2:
+	var vp := get_viewport_rect().size
+	return Vector2(vp.x * 0.5, vp.y * 0.46)
+
+
+## 某张牌在全屏坐标系里的中心点
+func _card_center(index: int) -> Vector2:
+	if index < 0 or index >= _views.size():
+		return _stage_center()
+	var view: Control = _views[index]
+	var p := view.get_global_rect().get_center()
+	if spark != null:
+		p = spark.get_global_transform().affine_inverse() * p
+	return p
 
 
 ## 结算面板：管理器收到 game_finished 后 0.9 秒就自动收起，
@@ -311,25 +420,42 @@ func mistakes() -> int:
 # ---------------------------------------------------------------- 界面
 
 func _build_ui() -> void:
-	# 摊开的绢面：中心有灯下暖光，和过场插画里那间书房是一套光
-	var bg := SilkBackground.new()
-	bg.style = SilkBackground.Style.BOOK
-	add_child(bg)
+	# 深夜书房：左侧雕花木窗与暖灯，右侧月洞窗外的江南灯火
+	add_child(StudyScene.new())
 
-	_font = MinigameUI.font()
+	var petals := AmbientParticles.new()
+	petals.kind = AmbientParticles.Kind.DUST
+	petals.area = Rect2(Vector2.ZERO, Vector2(1080, 608))
+	petals.density = 0.5
+	petals.tint = AncientTheme.LAMP
+	add_child(petals)
+
+	# 压暗层：在背景之上、内容之下，通关时才现身
+	dim = VictoryDim.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.visible = false
+	add_child(dim)
+
+	_font = AncientTheme.body_font()
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
+	ui_root = center
 
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_child(column)
 
-	var title := _make_label("灯下旧事", 24, MinigameUI.INK)
-	title.add_theme_font_override("font", MinigameUI.serif_font())
+	var title := GameTitle.new()
+	title.text = "灯下旧事"
+	title.font_size = 23
+	title.spacing = 6.0
+	title.ornament_length = 96.0
+	title.custom_minimum_size = Vector2(0, 42)
 	column.add_child(title)
 
 	column.add_child(_build_hud())
@@ -350,11 +476,37 @@ func _build_ui() -> void:
 		grid.add_child(view)
 		_views.append(view)
 
-	status_label = _make_label(" ", SharedUI.FONT_SMALL, MinigameUI.INK_FAINT)
-	column.add_child(status_label)
+	hint_label = _make_label(" ", AncientTheme.F_HINT, AncientTheme.TEXT_DIM)
+	hint_label.custom_minimum_size = Vector2(0, 15)
+	status_label = hint_label
+	column.add_child(hint_label)
 	_reset_status()
 
-	column.add_child(_build_buttons())
+	action_row = _build_buttons()
+	column.add_child(action_row)
+
+	# 右上返回：独立于居中列，钉在屏幕角上
+	back_button = AncientButton.new()
+	back_button.text = "返 回"
+	back_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	back_button.offset_left = -102.0
+	back_button.offset_top = 16.0
+	back_button.offset_right = -18.0
+	back_button.offset_bottom = 48.0
+	back_button.pressed.connect(exit_game)
+	add_child(back_button)
+
+	# 火花层与题句层压在最上面
+	spark = SparkLayer.new()
+	spark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(spark)
+
+	vtext = VictoryText.new()
+	vtext.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vtext.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vtext.visible = false
+	add_child(vtext)
 
 	# 音效与结算面板：最后添加，保证面板盖在所有内容之上
 	sfx = MinigameSfx.new()
@@ -367,36 +519,51 @@ func _build_ui() -> void:
 
 
 func _build_hud() -> Control:
-	var panel := MinigameUI.make_ink_panel()
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 26)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(row)
+	var panel := AncientPanel.new()
+	panel.cut = 7.0
+	panel.header_h = 0.0
+	panel.pad = Vector4(10.0, 6.0, 10.0, 6.0)
+	panel.custom_minimum_size = Vector2(HUD_WIDTH, 52)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
-	hud_moves = _make_stat(row, "步数")
-	hud_pairs = _make_stat(row, "配对")
-	hud_time = _make_stat(row, "用时")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	panel.body.add_child(row)
+
+	stat_moves = _make_stat(row, "步数", StatDisplay.Kind.NONE)
+	stat_pairs = _make_stat(row, "配对", StatDisplay.Kind.NONE)
+	stat_time = _make_stat(row, "用时", StatDisplay.Kind.NONE)
 	return panel
 
 
-func _make_stat(parent: Node, text: String) -> Label:
-	var label := _make_label("%s 0" % text, SharedUI.FONT_BODY, MinigameUI.CREAM)
-	label.custom_minimum_size = Vector2(96, 0)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	parent.add_child(label)
-	return label
+## 三项数据共用宽度，靠 StatDisplay 自绘标签与数值
+func _make_stat(parent: Node, text: String, kind: StatDisplay.Kind) -> StatDisplay:
+	var stat := StatDisplay.new()
+	stat.label = text
+	stat.kind = kind
+	stat.compact = true
+	stat.show_bar = false
+	stat.custom_minimum_size = Vector2((HUD_WIDTH - 26.0) / 3.0, 38)
+	stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(stat)
+	return stat
 
 
 func _build_buttons() -> Control:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 
-	var restart := MinigameUI.make_paper_button("重新开始", SharedUI.FONT_BODY)
+	var restart := AncientButton.new()
+	restart.text = "重 新 开 始"
+	restart.custom_minimum_size = Vector2(120, 32)
 	restart.pressed.connect(start_game)
 	row.add_child(restart)
 
-	var leave := MinigameUI.make_paper_button("离开", SharedUI.FONT_BODY, MinigameUI.CINNABAR)
+	var leave := AncientButton.new()
+	leave.text = "收 起 灯"
+	leave.accent = AncientTheme.ROUGE
+	leave.custom_minimum_size = Vector2(120, 32)
 	leave.pressed.connect(exit_game)
 	row.add_child(leave)
 
@@ -421,18 +588,17 @@ func _apply_font(control: Control, font_size: int) -> void:
 
 
 func _update_hud() -> void:
-	if hud_moves:
-		hud_moves.text = "步数 %d" % moves
-	if hud_pairs:
-		hud_pairs.text = "配对 %d/%d" % [matched_pairs, PAIR_COUNT]
+	if stat_moves != null:
+		stat_moves.value = str(moves)
+	if stat_pairs != null:
+		stat_pairs.value = "%d / %d" % [matched_pairs, PAIR_COUNT]
 	_update_time_label()
 
 
 func _update_time_label() -> void:
-	if hud_time == null:
+	if stat_time == null:
 		return
-	var total := int(elapsed)
-	hud_time.text = "用时 %02d:%02d" % [total / 60, total % 60]
+	stat_time.value = AncientTheme.format_time(elapsed)
 
 
 func _show_status(text: String, color: Color) -> void:
@@ -446,32 +612,79 @@ func _show_status(text: String, color: Color) -> void:
 func _reset_status() -> void:
 	if status_label == null:
 		return
-	status_label.text = "点开两张相同的物件 · R 重来 · Esc 离开"
-	status_label.add_theme_color_override("font_color", MinigameUI.INK_FAINT)
+	status_label.text = "点开两张相同的旧物 · R 重来 · Esc 离开"
+	status_label.add_theme_color_override("font_color", AncientTheme.TEXT_SOFT)
 
 
-func _refresh_views() -> void:
+## 开局：卡牌依次落下，像被人一张张摆到桌上
+func _deal_animation() -> void:
+	for i in range(_views.size()):
+		var view: Control = _views[i]
+		view.lit = 0.0
+		view.glow = 0.0
+		view.lift = 0.0
+		view.shake = 0.0
+		view.flip = 1.0
+		view.appear = 0.0
+		view.queue_redraw()
+		var tw := create_tween()
+		tw.tween_interval(0.02 * float(i))
+		tw.tween_method(Callable(view, "_set_appear"), 0.0, 1.0, 0.26)
+
+
+func _refresh_views(animate: bool = true) -> void:
 	for view in _views:
 		var idx: int = view.index
 		view.symbol = cards[idx] if idx < cards.size() else 0
 		view.done = matched[idx]
-		view.set_face(face_up[idx], true)
+		view.set_face(face_up[idx], animate)
 		view.queue_redraw()
 
 
 # ---------------------------------------------------------------- 卡牌绘制
 
-## 单张卡牌。自己处理点击与绘制，外层只管状态。
+## 单张卡牌：翻面、晃动、上浮、点亮全部自己处理，外层只改状态
 class CardView extends Control:
+	const PAPER := Color("#F5E9D6")
+	const GOLD := Color("#D9B782")
+	const LAMP := Color("#FFD79A")
+
 	var index := 0
 	var symbol := 0
 	var up := false
-	var done := false
+	var done := false:
+		set(value):
+			if done == value:
+				return
+			done = value
+			if value:
+				on_matched()
+			else:
+				lift = 0.0
+				glow = 0.0
+				queue_redraw()
 	var hovered := false
 	var font: Font
 	var on_press: Callable
-	## 0 → 1 的翻转进度，用来做横向压扁动画
-	var flip_t := 1.0
+
+	## 翻转进度 0 → 1，1 为静止；到 0.5 时才换面
+	var flip := 1.0
+	## 配对成功的上浮与边光
+	var lift := 0.0
+	var glow := 0.0
+	## 配对失败的轻晃相位
+	var shake := 0.0
+	## 通关演出：逐张点亮
+	var lit := 0.0
+	## 入场
+	var appear := 1.0
+
+	var _pending_up := false
+	var _flip_tween: Tween
+	var _fx_tween: Tween
+	var _shake_tween: Tween
+	var _lit_tween: Tween
+	var _appear_tween: Tween
 
 	func _ready() -> void:
 		custom_minimum_size = MemoryLantern.CARD_SIZE
@@ -480,6 +693,8 @@ class CardView extends Control:
 		mouse_exited.connect(_on_hover.bind(false))
 
 	func _on_hover(state: bool) -> void:
+		if hovered == state:
+			return
 		hovered = state
 		queue_redraw()
 
@@ -489,198 +704,532 @@ class CardView extends Control:
 				on_press.call(index)
 			accept_event()
 
-	## 外部改状态时调用；animate 为 true 则播一次翻转动画
+	## 外部改状态时调用；animate 为 true 则播一次完整翻转
 	func set_face(new_up: bool, animate: bool) -> void:
-		var changed := new_up != up
-		up = new_up
-		if changed and animate:
-			flip_t = 0.0
-			var tw := create_tween()
-			tw.tween_method(_set_flip, 0.0, 1.0, MemoryLantern.FLIP_TIME)
-		else:
-			flip_t = 1.0
+		if new_up == up:
+			return
+		# 已在翻往同一个面，不要重启动画
+		if _flip_tween != null and _flip_tween.is_valid() and _pending_up == new_up:
+			return
+		if not animate:
+			up = new_up
+			flip = 1.0
 			queue_redraw()
+			return
+		_pending_up = new_up
+		flip = 0.0
+		if _flip_tween != null and _flip_tween.is_valid():
+			_flip_tween.kill()
+		_flip_tween = create_tween()
+		_flip_tween.tween_method(_set_flip, 0.0, 1.0, MemoryLantern.FLIP_TIME)
 
 	func _set_flip(value: float) -> void:
-		flip_t = value
+		flip = value
+		# 翻到中间那一刻换面，正面与背面才接得上
+		if value >= 0.5 and up != _pending_up:
+			up = _pending_up
+			if up and not done:
+				_play_paper()
+		queue_redraw()
+
+	## 翻到正面时的一点纸声（借共用的音效播放器）
+	func _play_paper() -> void:
+		var host := get_parent()
+		while host != null and not host.has_method("_play"):
+			host = host.get_parent()
+		if host != null:
+			host.call("_play", "flip", -6.0)
+
+	func _set_lit(value: float) -> void:
+		lit = value
+		queue_redraw()
+
+	func _set_appear(value: float) -> void:
+		appear = value
+		modulate.a = clampf(value * 1.15, 0.0, 1.0)
+		queue_redraw()
+
+	## 配对成功：上浮 + 边光亮起 + 一点余辉
+	func on_matched() -> void:
+		if _fx_tween != null and _fx_tween.is_valid():
+			_fx_tween.kill()
+		_fx_tween = create_tween()
+		_fx_tween.set_parallel(true)
+		_fx_tween.tween_method(_set_lift, lift, 1.0, 0.22)
+		_fx_tween.tween_method(_set_glow, glow, 1.0, 0.20)
+		_fx_tween.chain().tween_method(_set_glow, 1.0, 0.55, 0.55)
+
+	func _set_lift(v: float) -> void:
+		lift = v
+		queue_redraw()
+
+	func _set_glow(v: float) -> void:
+		glow = v
+		queue_redraw()
+
+	## 配对失败：左右轻晃，边上一圈低饱和红，不震屏
+	func reject() -> void:
+		if _shake_tween != null and _shake_tween.is_valid():
+			_shake_tween.kill()
+		shake = 0.0
+		_set_glow(0.0)
+		_shake_tween = create_tween()
+		_shake_tween.tween_method(_set_shake, 0.0, 1.0, 0.34)
+
+	func _set_shake(v: float) -> void:
+		shake = v
 		queue_redraw()
 
 	func _draw() -> void:
-		var tint: Color = MemoryLantern.TINTS[symbol % MemoryLantern.TINTS.size()]
-		var squeeze := absf(1.0 - 2.0 * flip_t)
-		var sx := maxf(squeeze, 0.06)
-		var full := Rect2(Vector2.ZERO, size)
-		var rect := Rect2(
-			Vector2(full.position.x + full.size.x * (1.0 - sx) * 0.5, full.position.y),
-			Vector2(full.size.x * sx, full.size.y)
-		)
-
-		# 牌面：正面是受光的绢，背面是夜色绢，翻开的瞬间有明显提亮
-		var bg: Color
-		var border: Color
-		if done:
-			bg = CARD_FRONT.lerp(tint, 0.12)
-			border = MinigameUI.JADE.darkened(0.10)
-		elif up:
-			bg = CARD_FRONT
-			border = tint.lerp(MinigameUI.INK, 0.18)
-		else:
-			bg = CARD_BACK
-			border = MinigameUI.GOLD if hovered else Color(MinigameUI.GOLD.r, MinigameUI.GOLD.g, MinigameUI.GOLD.b, 0.55)
-		if hovered and not up:
-			bg = bg.lightened(0.08)
-
-		_draw_card_base(rect, bg, border)
-
-		# 压扁过度时省掉内部细节，避免糊成一团
-		if sx < 0.35:
+		if size.x < 8.0 or size.y < 8.0:
 			return
 
-		var center := rect.get_center()
+		# 横向压扁：0 与 1 时都是满宽，中间归零
+		var sx := maxf(0.03, absf(cos(PI * flip)))
+		# 翻牌时整体放大到 1.04，悬停再多一点点
+		var grow := (1.0 + 0.04 * sin(PI * flip)) * lerpf(0.88, 1.0, clampf(appear, 0.0, 1.0))
+		if hovered and not done and flip >= 1.0:
+			grow += 0.022
+
+		var off := Vector2(0.0, -3.2 * lift)
+		if shake > 0.0:
+			off.x += sin(shake * PI * 6.0) * 3.4 * (1.0 - shake)
+
+		draw_set_transform(size * 0.5 + off, 0.0, Vector2(sx * grow, grow))
+		var rect := Rect2(-size.x * 0.5, -size.y * 0.5, size.x, size.y)
 		if up:
-			_draw_front(rect, tint, center, sx)
+			_draw_front(rect)
 		else:
-			_draw_back(rect, center)
+			_draw_back(rect)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	# ------------------------------------------------------------ 背面
 
-	func _draw_card_base(rect: Rect2, bg: Color, border: Color) -> void:
-		# 一层很淡的投影，让牌从绢面上「浮」起来
+	## 背面：暮紫绢底 + 双层香槟金边 + 四角花纹 + 中央宫灯
+	func _draw_back(rect: Rect2) -> void:
+		# 投影
 		var shadow := StyleBoxFlat.new()
-		shadow.bg_color = Color(0.24, 0.15, 0.26, 0.18)
-		shadow.set_corner_radius_all(4)
-		draw_style_box(shadow, Rect2(rect.position + Vector2(1.5, 2.5), rect.size))
+		shadow.bg_color = Color(0.03, 0.02, 0.06, 0.42)
+		shadow.set_corner_radius_all(3)
+		draw_style_box(shadow, Rect2(rect.position + Vector2(0.0, 2.2), rect.size))
 
-		var box := StyleBoxFlat.new()
-		box.bg_color = bg
-		box.border_color = border
-		box.set_border_width_all(2)
-		box.set_corner_radius_all(3)
-		draw_style_box(box, rect)
+		# 底板
+		var base := StyleBoxFlat.new()
+		base.bg_color = MemoryLantern.CARD_BACK
+		base.border_color = Color(0.05, 0.04, 0.08, 0.75)
+		base.set_border_width_all(1)
+		base.set_corner_radius_all(3)
+		draw_style_box(base, rect)
 
-		# 内框：一圈墨线，像纸牌压出来的边
-		var inner := rect.grow(-5.0)
-		if inner.size.x > 6.0 and inner.size.y > 6.0:
-			var line := StyleBoxFlat.new()
-			line.draw_center = false
-			line.border_color = Color(border.r, border.g, border.b, 0.55)
-			line.set_border_width_all(1)
-			line.set_corner_radius_all(2)
-			draw_style_box(line, inner)
+		# 竖向光影：上缘受光、下缘沉下去
+		var inner := rect.grow(-2.0)
+		AncientDecor.vgrad(self, inner, Color(0.36, 0.31, 0.48, 0.60), Color(0.08, 0.06, 0.13, 0.72))
+		# 中央一团极淡的暖光，是灯照在绢上的余晖
+		AncientDecor.soft_glow(self, Vector2(0.0, rect.size.y * 0.04), rect.size.x * 0.62, AncientTheme.LAMP, 10, 0.012)
 
+		# 绢纹：横一层竖一层，破掉整块纯色
+		var y := inner.position.y + 2.0
+		while y < inner.end.y - 1.0:
+			draw_line(Vector2(inner.position.x + 1.0, y), Vector2(inner.end.x - 1.0, y), Color(1.0, 0.92, 0.82, 0.030), 1.0)
+			y += 3.0
+		var x := inner.position.x + 3.0
+		while x < inner.end.x - 1.0:
+			draw_line(Vector2(x, inner.position.y + 1.0), Vector2(x, inner.end.y - 1.0), Color(1.0, 0.92, 0.82, 0.020), 1.0)
+			x += 4.0
 
-	## 背面：夜色绢上的一盏暖灯，是这套牌唯一的暖光
-	func _draw_back(rect: Rect2, center: Vector2) -> void:
-		var gold := MinigameUI.GOLD
-		var w := rect.size.x * 0.58
-		var h := rect.size.y * 0.46
-		var top := center.y - h * 0.5
-		var bottom := center.y + h * 0.5
+		# 四边压暗，牌面才有厚度
+		AncientDecor.vgrad(self, Rect2(inner.position.x, inner.position.y, inner.size.x, 9.0),
+			Color(0.04, 0.03, 0.07, 0.42), Color(0, 0, 0, 0))
+		AncientDecor.vgrad(self, Rect2(inner.position.x, inner.end.y - 9.0, inner.size.x, 9.0),
+			Color(0, 0, 0, 0), Color(0.03, 0.02, 0.05, 0.42))
 
-		# 灯火的光晕：落在夜色绢面上，这盏灯才是「亮着的」
-		for i in range(18):
-			var t := 1.0 - float(i) / 18.0
-			draw_circle(center, rect.size.x * 0.78 * t, Color(1.0, 0.70, 0.34, 0.036))
+		# 双层香槟金边
+		var out_line := rect.grow(-2.5)
+		draw_rect(out_line, AncientTheme.alpha(GOLD, 0.92 if hovered else 0.78), false, 1.3)
+		draw_rect(out_line.grow(-1.0), AncientTheme.alpha(GOLD, 0.24), false, 0.8)
+		var in_line := rect.grow(-6.0)
+		draw_rect(in_line, AncientTheme.alpha(GOLD, 0.46), false, 1.0)
 
-		# 提绳与挂环
-		var hook_y := rect.position.y + 4.5
+		# 四角：一小段回纹，卡小，用两折就够
+		var c := AncientTheme.alpha(GOLD, 0.52)
+		var t := 7.0
+		AncientDecor.fret_corner(self, Vector2(out_line.position.x, out_line.position.y), t, Vector2(1, 1), c, 0.9)
+		AncientDecor.fret_corner(self, Vector2(out_line.end.x, out_line.position.y), t, Vector2(-1, 1), c, 0.9)
+		AncientDecor.fret_corner(self, Vector2(out_line.end.x, out_line.end.y), t, Vector2(-1, -1), c, 0.9)
+		AncientDecor.fret_corner(self, Vector2(out_line.position.x, out_line.end.y), t, Vector2(1, -1), c, 0.9)
+
+		# 中央宫灯
+		_draw_lantern(Vector2(0.0, -2.0), rect.size.x * 0.24)
+
+		# 底部一线金，像牌脚的包边
 		draw_line(
-			Vector2(center.x, hook_y),
-			Vector2(center.x, top - rect.size.y * 0.10),
-			Color(gold.r, gold.g, gold.b, 0.45),
+			Vector2(rect.position.x + 6.0, rect.end.y - 4.0),
+			Vector2(rect.end.x - 6.0, rect.end.y - 4.0),
+			AncientTheme.alpha(GOLD, 0.34),
 			1.0
 		)
-		draw_circle(Vector2(center.x, hook_y + 1.8), 1.7, Color(gold.r, gold.g, gold.b, 0.55))
 
-		# 灯身：鼓腹轮廓 + 竖向受光（上亮下暗），一层就够，叠第二层会出横纹
-		var steps := 40
-		var lit := Color(1.0, 0.91, 0.72)
-		var deep := Color(0.78, 0.50, 0.26)
+	## 卡背中央的宫灯：纸面 + 骨架 + 内光源 + 光晕 + 流苏
+	func _draw_lantern(center: Vector2, r: float) -> void:
+		var warm := AncientTheme.LAMP
+		# 光晕：灯周围一圈暖，最外几乎看不见
+		AncientDecor.soft_glow(self, center, r * 2.4, warm, 14, 0.014)
+
+		var w := r * 1.42
+		var h := r * 1.80
+		var top := center.y - h * 0.5
+
+		# 提绳与挂钩
+		draw_line(Vector2(center.x, top - r * 0.58), Vector2(center.x, top - r * 0.06), AncientTheme.alpha(GOLD, 0.55), 0.9, true)
+		draw_arc(Vector2(center.x, top - r * 0.66), r * 0.12, 0.0, TAU, 10, AncientTheme.alpha(GOLD, 0.62), 0.8, true)
+
+		# 灯身：上下收、中间鼓，竖向由米白过渡到暖橙
+		var steps := 18
 		var pts := PackedVector2Array()
 		var cols := PackedColorArray()
+		var lit_col := Color(1.0, 0.95, 0.80)
+		var deep := Color(0.92, 0.58, 0.28)
 		for i in range(steps + 1):
 			var t := float(i) / float(steps)
-			pts.append(Vector2(center.x - w * 0.5 * _barrel_half(t), top + h * t))
-			cols.append(lit.lerp(deep, t))
+			pts.append(Vector2(center.x - w * 0.5 * (0.68 + 0.32 * sin(PI * t)), top + h * t))
+			cols.append(lit_col.lerp(deep, t * 0.92))
 		for i in range(steps, -1, -1):
 			var t := float(i) / float(steps)
-			pts.append(Vector2(center.x + w * 0.5 * _barrel_half(t), top + h * t))
-			cols.append(lit.lerp(deep, t))
+			pts.append(Vector2(center.x + w * 0.5 * (0.68 + 0.32 * sin(PI * t)), top + h * t))
+			cols.append(lit_col.lerp(deep, t * 0.92))
 		draw_polygon(pts, cols)
 
-		# 轮廓：细金线，开启抗锯齿，鼓腹才不会出现折角
-		var outline := pts.duplicate()
-		outline.append(pts[0])
-		draw_polyline(outline, Color(gold.r, gold.g, gold.b, 0.85), 1.2, true)
+		# 纸纤维：几道极淡的横线，灯才不像一块塑料
+		var y := top + 2.0
+		while y < top + h - 1.5:
+			var t2 := clampf((y - top) / h, 0.0, 1.0)
+			var half := w * 0.5 * (0.68 + 0.32 * sin(PI * t2)) - 1.5
+			if half > 1.0:
+				draw_line(Vector2(center.x - half, y), Vector2(center.x + half, y), Color(0.52, 0.26, 0.10, 0.05), 1.0)
+			y += 2.3
 
-		# 骨架：顺着鼓腹走的两道弧，压在灯身上是暗线
-		for ratio: float in [-0.54, 0.54]:
+		# 骨架：三道竖弧
+		for ratio: float in [-0.60, 0.0, 0.60]:
 			var rib := PackedVector2Array()
 			for i in range(13):
-				var t := float(i) / 12.0
-				rib.append(Vector2(center.x + w * 0.5 * _barrel_half(t) * ratio, top + h * t))
-			draw_polyline(rib, Color(0.52, 0.33, 0.16, 0.44), 1.0, true)
+				var t3 := float(i) / 12.0
+				rib.append(Vector2(center.x + w * 0.5 * (0.68 + 0.32 * sin(PI * t3)) * ratio, top + h * t3))
+			draw_polyline(rib, Color(0.46, 0.24, 0.10, 0.26), 0.9, true)
 
-		# 灯头 / 灯脚的梯形压边
-		_draw_cap(Vector2(center.x, top), w * 0.90, 5.0, gold)
-		_draw_cap(Vector2(center.x, bottom), w * 0.90, 5.0, gold)
+		# 内光源：灯心一点更亮
+		AncientDecor.soft_glow(self, center + Vector2(0.0, h * 0.04), r * 0.42, Color(1.0, 0.99, 0.88), 8, 0.045)
 
-		# 流苏：一个结 + 三根散穗
-		var tassel_y := bottom + 5.0
-		var tassel_len := rect.size.y * 0.085
-		draw_line(
-			Vector2(center.x, tassel_y),
-			Vector2(center.x, tassel_y + tassel_len),
-			Color(gold.r, gold.g, gold.b, 0.60),
-			1.2
-		)
-		draw_circle(Vector2(center.x, tassel_y + tassel_len * 0.45), 1.5, Color(gold.r, gold.g, gold.b, 0.70))
-		for k: int in [-1, 0, 1]:
+		# 上下压边
+		_lantern_cap(Vector2(center.x, top), w * 0.92, r * 0.16)
+		_lantern_cap(Vector2(center.x, top + h - r * 0.16), w * 0.92, r * 0.16)
+
+		# 流苏：一结三穗
+		var ty := top + h + r * 0.02
+		draw_line(Vector2(center.x, ty), Vector2(center.x, ty + r * 0.52), AncientTheme.alpha(warm, 0.62), 1.0, true)
+		draw_circle(Vector2(center.x, ty + r * 0.20), r * 0.09, AncientTheme.alpha(warm, 0.70))
+		for k in range(3):
 			draw_line(
-				Vector2(center.x, tassel_y + tassel_len * 0.95),
-				Vector2(center.x + float(k) * 3.2, tassel_y + tassel_len * 2.2),
-				Color(gold.r, gold.g, gold.b, 0.45),
-				1.0,
+				Vector2(center.x, ty + r * 0.46),
+				Vector2(center.x + float(k - 1) * r * 0.20, ty + r * 0.86),
+				AncientTheme.alpha(warm, 0.45),
+				0.9,
 				true
 			)
 
-	## 鼓腹的半宽系数：t 为 0..1 的纵向位置，中间最宽
-	func _barrel_half(t: float) -> float:
-		return 0.56 + 0.44 * sin(PI * t)
+	func _lantern_cap(at: Vector2, w: float, h: float) -> void:
+		draw_colored_polygon(PackedVector2Array([
+			at + Vector2(-w * 0.5, 0.0),
+			at + Vector2(w * 0.5, 0.0),
+			at + Vector2(w * 0.40, h),
+			at + Vector2(-w * 0.40, h),
+		]), AncientTheme.alpha(GOLD, 0.90))
 
-	## 灯头 / 灯脚的梯形压边
-	func _draw_cap(at: Vector2, w: float, h: float, gold: Color) -> void:
-		var pts := PackedVector2Array([
-			Vector2(at.x - w * 0.5, at.y - h * 0.5),
-			Vector2(at.x + w * 0.5, at.y - h * 0.5),
-			Vector2(at.x + w * 0.36, at.y + h * 0.5),
-			Vector2(at.x - w * 0.36, at.y + h * 0.5),
-		])
-		draw_colored_polygon(pts, Color(gold.r, gold.g, gold.b, 0.85))
+	# ------------------------------------------------------------ 正面
 
+	## 正面：宣纸底 + 双线内框 + 古物插画 + 名称
+	func _draw_front(rect: Rect2) -> void:
+		var tint: Color = MemoryLantern.TINTS[symbol % MemoryLantern.TINTS.size()]
 
-	## 正面：淡彩圆 + 墨彩图案 + 名称
-	func _draw_front(rect: Rect2, tint: Color, center: Vector2, sx: float) -> void:
-		var bg := CARD_FRONT
-		if done:
-			bg = CARD_FRONT.lerp(tint, 0.12)
-		# 图案再放大一点：卡面只有 68px 宽，能多给一像素都是收益
-		var icon_center := center + Vector2(0, -rect.size.y * 0.085)
-		var radius := rect.size.x * 0.355
-		draw_circle(icon_center, radius, Color(tint.r, tint.g, tint.b, 0.13))
-		draw_arc(icon_center, radius, 0.0, TAU, 32, Color(tint.r, tint.g, tint.b, 0.30), 1.0, true)
-		MemoryLantern.draw_symbol(self, symbol, icon_center, radius * 0.94, tint, bg)
+		var shadow := StyleBoxFlat.new()
+		shadow.bg_color = Color(0.03, 0.02, 0.06, 0.34)
+		shadow.set_corner_radius_all(3)
+		draw_style_box(shadow, Rect2(rect.position + Vector2(0.0, 2.2), rect.size))
 
-		if font != null and sx > 0.75:
+		var base := StyleBoxFlat.new()
+		base.bg_color = PAPER
+		base.border_color = AncientTheme.alpha(AncientTheme.INK_BROWN, 0.55)
+		base.set_border_width_all(1)
+		base.set_corner_radius_all(3)
+		draw_style_box(base, rect)
+
+		# 纸的受光：上亮下暗，很轻
+		AncientDecor.vgrad(self, rect.grow(-1.5), Color(1.0, 0.99, 0.95, 0.40), Color(0.78, 0.68, 0.56, 0.12))
+
+		# 内框：细双线，颜色取图案的淡色
+		var f1 := rect.grow(-4.5)
+		draw_rect(f1, AncientTheme.alpha(tint, 0.34), false, 0.9)
+		var f2 := rect.grow(-6.5)
+		draw_rect(f2, AncientTheme.alpha(tint, 0.16), false, 0.7)
+
+		# 插画
+		var icon_center := Vector2(0.0, -rect.size.y * 0.075)
+		var radius := rect.size.x * 0.275
+		draw_circle(icon_center, radius * 1.06, AncientTheme.alpha(tint, 0.08))
+		MemoryLantern.draw_symbol(self, symbol, icon_center, radius, tint.darkened(0.06), PAPER)
+
+		# 名称
+		if font != null:
 			var text: String = MemoryLantern.SYMBOLS[symbol % MemoryLantern.SYMBOLS.size()]
-			var width := rect.size.x
 			draw_string(
 				font,
-				Vector2(rect.position.x, rect.end.y - 12.0),
+				Vector2(rect.position.x, rect.end.y - 6.0),
 				text,
 				HORIZONTAL_ALIGNMENT_CENTER,
-				width,
-				13,
-				MinigameUI.INK
+				rect.size.x,
+				12,
+				AncientTheme.alpha(AncientTheme.INK_BROWN, 0.95)
+			)
+
+		# 配对成功：卡在发光，边上一圈金
+		var lit_amount := clampf(glow, 0.0, 1.0)
+		if lit_amount > 0.01:
+			AncientDecor.soft_glow(self, Vector2.ZERO, rect.size.x * 1.05, AncientTheme.LAMP, 12, 0.030 * lit_amount)
+			draw_rect(rect.grow(1.6), AncientTheme.alpha(AncientTheme.LAMP, 0.80 * lit_amount), false, 2.2)
+			draw_rect(rect.grow(-0.6), AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.70 * lit_amount), false, 1.2)
+
+		# 通关演出：逐张点亮（留一层暖色，图案仍看得见）
+		var l := clampf(lit, 0.0, 1.0)
+		if l > 0.01:
+			draw_rect(rect, AncientTheme.alpha(AncientTheme.LAMP, 0.42 * l), true)
+			draw_rect(rect.grow(1.4), AncientTheme.alpha(AncientTheme.LAMP, 0.85 * l), false, 2.0)
+			AncientDecor.soft_glow(self, Vector2.ZERO, rect.size.x * 1.05, AncientTheme.LAMP, 12, 0.028 * l)
+
+		# 配对失败：一圈低饱和红，慢慢暗下去
+		if shake > 0.0:
+			var red := Color(0.62, 0.28, 0.30, 0.55 * (1.0 - shake))
+			draw_rect(rect.grow(1.2), red, false, 1.8)
+			AncientDecor.soft_glow(self, Vector2.ZERO, rect.size.x * 0.85, Color(0.55, 0.22, 0.24), 8, 0.012 * (1.0 - shake))
+
+
+# ================================================================ 特效层
+
+## 火花层：金色的点、花瓣、配对连线、通关汇聚，全部在一个 Control 里画
+class SparkLayer extends Control:
+	var _bits: Array = []
+	var _links: Array = []
+	var _homing: Array = []
+
+	func clear() -> void:
+		_bits.clear()
+		_links.clear()
+		_homing.clear()
+		set_process(false)
+		queue_redraw()
+
+	func burst(at: Vector2, count: int, color: Color, speed: float) -> void:
+		for i in range(count):
+			var a := randf() * TAU
+			var s := speed * (0.45 + randf() * 0.75)
+			_bits.append({
+				"p": at,
+				"v": Vector2(cos(a), sin(a)) * s - Vector2(0.0, 8.0),
+				"t": 0.0,
+				"ttl": 0.30 + randf() * 0.22,
+				"size": 1.0 + randf() * 1.3,
+				"color": color,
+				"petal": false,
+				"spin": 0.0,
+			})
+		set_process(true)
+
+	func petals(at: Vector2, count: int, color: Color) -> void:
+		for i in range(count):
+			var a := randf() * TAU
+			var s := 14.0 + randf() * 22.0
+			_bits.append({
+				"p": at,
+				"v": Vector2(cos(a), sin(a)) * s - Vector2(0.0, 12.0),
+				"t": 0.0,
+				"ttl": 0.45 + randf() * 0.40,
+				"size": 1.7 + randf() * 1.3,
+				"color": color,
+				"petal": true,
+				"spin": randf() * TAU,
+			})
+		set_process(true)
+
+	## 两张牌之间掠过一串光点
+	func link(from: Vector2, to: Vector2, count: int) -> void:
+		_links.append({"a": from, "b": to, "t": 0.0, "ttl": 0.40, "n": count})
+		set_process(true)
+
+	## 通关：一圈金色光点向中心收束
+	func converge(target: Vector2, count: int) -> void:
+		var radius := maxf(size.x, size.y) * 0.46
+		for i in range(count):
+			var a := TAU * float(i) / float(count) + randf() * 0.30
+			var r := radius * (0.55 + randf() * 0.55)
+			_homing.append({
+				"from": target + Vector2(cos(a) * r * 1.45, sin(a) * r * 0.85),
+				"to": target,
+				"t": -randf() * 0.55,
+				"ttl": 1.15 + randf() * 0.45,
+				"size": 1.2 + randf() * 1.5,
+			})
+		set_process(true)
+
+	func _process(delta: float) -> void:
+		for b: Dictionary in _bits:
+			b["t"] = float(b["t"]) + delta
+			if float(b["t"]) >= float(b["ttl"]):
+				continue
+			var v: Vector2 = b["v"]
+			v *= 0.93
+			v.y += 26.0 * delta
+			b["v"] = v
+			b["p"] = (b["p"] as Vector2) + v * delta
+			if bool(b["petal"]):
+				b["spin"] = float(b["spin"]) + delta * 2.4
+
+		var keep_bits: Array = []
+		for b2: Dictionary in _bits:
+			if float(b2["t"]) < float(b2["ttl"]):
+				keep_bits.append(b2)
+		_bits = keep_bits
+
+		var keep_links: Array = []
+		for l: Dictionary in _links:
+			l["t"] = float(l["t"]) + delta
+			if float(l["t"]) < float(l["ttl"]):
+				keep_links.append(l)
+		_links = keep_links
+
+		var keep_home: Array = []
+		for h: Dictionary in _homing:
+			h["t"] = float(h["t"]) + delta
+			if float(h["t"]) < float(h["ttl"]):
+				keep_home.append(h)
+		_homing = keep_home
+
+		queue_redraw()
+		if _bits.is_empty() and _links.is_empty() and _homing.is_empty():
+			set_process(false)
+
+	func _draw() -> void:
+		for b: Dictionary in _bits:
+			var t := float(b["t"])
+			var ttl := float(b["ttl"])
+			if t < 0.0 or t >= ttl:
+				continue
+			var k := 1.0 - t / ttl
+			var col: Color = b["color"]
+			var p: Vector2 = b["p"]
+			var s := float(b["size"])
+			if bool(b["petal"]):
+				draw_set_transform(p, float(b["spin"]), Vector2(1.0, 0.52))
+				draw_circle(Vector2.ZERO, s, Color(col.r, col.g, col.b, 0.75 * k))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				draw_circle(p, s, Color(col.r, col.g, col.b, k))
+				draw_circle(p, s * 2.2, Color(col.r, col.g, col.b, 0.10 * k))
+
+		for l: Dictionary in _links:
+			var t2 := float(l["t"])
+			var ttl2 := float(l["ttl"])
+			if t2 < 0.0 or t2 >= ttl2:
+				continue
+			var k2 := 1.0 - t2 / ttl2
+			var a: Vector2 = l["a"]
+			var b2: Vector2 = l["b"]
+			draw_line(a, b2, Color(1.0, 0.86, 0.60, 0.16 * k2), 1.2, true)
+			var n := int(l["n"])
+			for i in range(n):
+				var u := float(i + 1) / float(n + 1)
+				var p2 := a.lerp(b2, u)
+				draw_circle(p2, 1.9, Color(1.0, 0.90, 0.66, 0.92 * k2))
+				draw_circle(p2, 4.4, Color(1.0, 0.84, 0.56, 0.16 * k2))
+
+		for h: Dictionary in _homing:
+			var t3 := float(h["t"])
+			if t3 < 0.0:
+				continue
+			var ttl3 := float(h["ttl"])
+			if t3 >= ttl3:
+				continue
+			var u2 := clampf(t3 / ttl3, 0.0, 1.0)
+			var e := 1.0 - pow(1.0 - u2, 2.4)
+			var p3: Vector2 = (h["from"] as Vector2).lerp(h["to"], e)
+			var a3 := sin(PI * u2) * 0.9
+			var s3 := float(h["size"])
+			draw_circle(p3, s3, Color(1.0, 0.90, 0.66, a3))
+			draw_circle(p3, s3 * 2.4, Color(1.0, 0.82, 0.52, a3 * 0.16))
+
+
+## 通关时压在背景上的一层暗：背景暗下去，卡牌留在光里
+class VictoryDim extends Control:
+	var progress := 0.0:
+		set(value):
+			progress = value
+			queue_redraw()
+
+	func _draw() -> void:
+		var t := clampf(progress / 0.26, 0.0, 1.0)
+		if t <= 0.001:
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.04, 0.08, 0.66 * t), true)
+		AncientDecor.soft_glow(
+			self,
+			Vector2(size.x * 0.5, size.y * 0.46),
+			size.x * 0.32,
+			AncientTheme.LAMP,
+			14,
+			0.010 * t
+		)
+
+
+## 通关题句：等卡牌都亮过，再浮出这一句
+class VictoryText extends Control:
+	const LINE := "那些未曾察觉的心意，原来都藏在旧物里。"
+
+	var progress := 0.0:
+		set(value):
+			progress = value
+			queue_redraw()
+
+	func _draw() -> void:
+		var a := clampf((progress - 0.60) / 0.16, 0.0, 1.0)
+		if a <= 0.001:
+			return
+		var f := AncientTheme.title_font()
+		var fs := 19
+		var w := f.get_string_size(LINE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+		var base := Vector2((size.x - w) * 0.5, size.y * 0.50 + (1.0 - a) * 9.0)
+
+		AncientDecor.soft_glow(self, Vector2(size.x * 0.5, base.y - 6.0), w * 0.52, AncientTheme.LAMP, 12, 0.0075 * a)
+		# 题句上下各一道渐隐的暗带：像给这一句留出的横条，比糊一团黑影干净
+		var band := 26.0
+		AncientDecor.vgrad(self, Rect2(0.0, base.y - 32.0, size.x, band), Color(0.03, 0.025, 0.045, 0.0), Color(0.03, 0.025, 0.045, 0.70 * a))
+		AncientDecor.vgrad(self, Rect2(0.0, base.y - 32.0 + band, size.x, band + 8.0), Color(0.03, 0.025, 0.045, 0.70 * a), Color(0.03, 0.025, 0.045, 0.0))
+		for k in range(3):
+			var off := 0.8 + 0.4 * float(k)
+			draw_string(
+				f, base + Vector2(off, off), LINE,
+				HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs,
+				AncientTheme.alpha(AncientTheme.LAMP, maxf(0.0, 0.10 - 0.025 * float(k)) * a)
+			)
+		draw_string(f, base, LINE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, Color(1.0, 0.95, 0.87, a))
+		AncientDecor.divider(self, Vector2(size.x * 0.5, base.y + 15.0), 108.0, AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.50 * a))
+
+		# 题句下的小字：点明这是哪一段旧事
+		var a2 := clampf((progress - 0.66) / 0.14, 0.0, 1.0)
+		if a2 > 0.001:
+			var f2 := AncientTheme.body_font()
+			var sub := "灯还亮着 · 人已远行"
+			var w2 := f2.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
+			draw_string(
+				f2, Vector2((size.x - w2) * 0.5, base.y + 34.0), sub,
+				HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11,
+				AncientTheme.alpha(AncientTheme.TEXT_SOFT, a2 * 0.92)
 			)
 
 
