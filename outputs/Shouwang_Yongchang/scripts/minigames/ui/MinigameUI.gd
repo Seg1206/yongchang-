@@ -6,25 +6,28 @@ class_name MinigameUI
 ## 存在的理由：项目默认字体是 Open Sans，**不含中文字形**，
 ## 直接给 Label 设中文会显示成方块/空白。这里统一用 SystemFont 兜底。
 ##
-## 同时这里存放「书房风格」的色板：小游戏要和 3D 书房看起来是同一个世界
-## （米黄古籍纸 + 墨绿卡片 + 朱砂 + 青瓷），取值全部来自 fairy_game.gd 与书房实景截图。
+## 同时这里存放统一色板。取色依据是游戏的几张过场插画：
+## **暖金夕照 + 藕粉花影 + 墨蓝深衣 + 灯笼暖光**。
+## 绢白的底子承托内容，墨蓝紫负责文字，胭脂与描金只做点睛。
 
-# ---------------------------------------------------------------- 书房色板
+# ---------------------------------------------------------------- 色板
 
-const PAPER := Color("#efe3b8")        ## 古籍纸面
-const PAPER_WARM := Color("#f4e9c4")   ## 纸的受光面
-const PAPER_DEEP := Color("#e2d1a0")   ## 纸的暗部
-const PAPER_EDGE := Color("#cdb781")   ## 折边 / 压痕
-const INK := Color("#2b2a22")          ## 正文墨色
-const INK_SOFT := Color("#5c5442")     ## 淡墨、次要文字
-const INK_FAINT := Color("#8a7d5f")    ## 更淡的说明字
-const DEEP_GREEN := Color("#172b29")   ## 书房 HUD 卡片底色（fairy_game.gd 里就是这个值）
-const CREAM := Color("#f5ebd9")        ## 卡片上的米白字
-const SAND := Color("#dcc896")         ## 提示米黄
-const CINNABAR := Color("#a8412f")     ## 朱砂，印章红
-const JADE := Color("#6e9e92")         ## 青瓷绿
-const GOLD := Color("#c89a4a")         ## 描金
-const WOOD_DARK := Color("#6b2926")    ## 暗红木
+const PAPER := Color("#f7e9d4")        ## 绢面底色
+const PAPER_WARM := Color("#fcf3e4")   ## 受光面
+const PAPER_DEEP := Color("#ebd8c4")   ## 暗部
+const PAPER_EDGE := Color("#d9c2b0")   ## 折边 / 压痕
+const INK := Color("#2f2b41")          ## 正文墨色（偏蓝紫）
+const INK_SOFT := Color("#56506b")     ## 次要文字
+const INK_FAINT := Color("#8a83a0")    ## 更淡的说明字
+const DUSK := Color("#2c2740")         ## 深墨紫，信息卡底色
+const DEEP_GREEN := DUSK               ## 旧名保留，指向同一个墨紫
+const CREAM := Color("#fcf2e3")        ## 卡片上的绢白字
+const SAND := Color("#e9cea9")         ## 暖金提示字
+const CINNABAR := Color("#b64a5c")     ## 胭脂，印章与主操作
+const JADE := Color("#6f9f92")         ## 青瓷绿，用于「已配对」这类正向状态
+const GOLD := Color("#cb9f63")         ## 描金
+const WOOD_DARK := Color("#6d3a44")    ## 暗朱木
+const PLUM_LINE := Color("#b08a6e")    ## 绢面器物的描边
 
 # ---------------------------------------------------------------- 字体
 
@@ -100,7 +103,7 @@ static func make_paper_button(text: String, font_size: int = 18, accent: Color =
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_override("font", font())
 	button.add_theme_font_size_override("font_size", font_size)
-	var line := Color("#8a6b3e")
+	var line := PLUM_LINE
 	button.add_theme_stylebox_override("normal", _paper_box(PAPER_WARM, line, 0.0))
 	button.add_theme_stylebox_override("hover", _paper_box(PAPER_WARM.lightened(0.30), GOLD, 0.0))
 	button.add_theme_stylebox_override("pressed", _paper_box(PAPER_DEEP, CINNABAR, 0.0))
@@ -160,7 +163,7 @@ static func make_ink_panel(border: Color = SAND) -> PanelContainer:
 
 
 ## 纸面卡片（浅底 + 墨线）：放统计、预览这类内容
-static func make_sheet_panel(bg: Color = PAPER_WARM, border: Color = Color("#8a6b3e")) -> PanelContainer:
+static func make_sheet_panel(bg: Color = PAPER_WARM, border: Color = PLUM_LINE) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(bg.r, bg.g, bg.b, 0.92)

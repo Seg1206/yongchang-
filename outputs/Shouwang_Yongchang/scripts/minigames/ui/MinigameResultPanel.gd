@@ -37,7 +37,7 @@ func _ready() -> void:
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0.09, 0.17, 0.16, 0.45)
+	dim.color = Color(0.15, 0.11, 0.20, 0.52)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -50,10 +50,10 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	var box := StyleBoxFlat.new()
 	box.bg_color = MinigameUI.PAPER_WARM.lightened(0.35)
-	box.border_color = Color("#8a6b3e")
+	box.border_color = MinigameUI.PLUM_LINE
 	box.set_border_width_all(2)
 	box.set_corner_radius_all(4)
-	box.shadow_color = Color(0.26, 0.19, 0.08, 0.28)
+	box.shadow_color = Color(0.20, 0.13, 0.24, 0.30)
 	box.shadow_size = 10
 	box.content_margin_left = 30
 	box.content_margin_right = 30
@@ -104,7 +104,7 @@ func _build() -> void:
 
 func _make_divider() -> ColorRect:
 	var line := ColorRect.new()
-	line.color = Color(0.54, 0.42, 0.24, 0.32)
+	line.color = Color(0.66, 0.50, 0.52, 0.30)
 	line.custom_minimum_size = Vector2(0, 1)
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return line
@@ -126,7 +126,7 @@ func present(
 		_build()
 
 	_title.text = title
-	_title.add_theme_color_override("font_color", Color("#3f7d68") if success else MinigameUI.CINNABAR)
+	_title.add_theme_color_override("font_color", MinigameUI.JADE.darkened(0.18) if success else MinigameUI.CINNABAR)
 	_subtitle.text = subtitle
 	_retry_button.text = retry_text
 	_exit_button.text = exit_text
@@ -174,7 +174,7 @@ func _apply_emphasis() -> void:
 
 
 func _style_plain(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", _box(MinigameUI.PAPER_WARM, Color("#8a6b3e")))
+	button.add_theme_stylebox_override("normal", _box(MinigameUI.PAPER_WARM, MinigameUI.PLUM_LINE))
 	button.add_theme_stylebox_override("hover", _box(MinigameUI.PAPER_WARM.lightened(0.25), MinigameUI.GOLD))
 	button.add_theme_stylebox_override("pressed", _box(MinigameUI.PAPER_DEEP, MinigameUI.CINNABAR))
 	button.add_theme_color_override("font_color", MinigameUI.INK)

@@ -34,7 +34,7 @@ const ROWS := 20
 const TARGET_LINES := 10
 
 ## 单元格像素边长
-const CELL := 26.0
+const CELL := 24.0
 
 ## 自动下落基础间隔（秒），等级越高越快
 const FALL_BASE := 0.8
@@ -52,7 +52,7 @@ const LINE_SCORES := [0, 100, 300, 500, 800]
 const CLEAR_FLASH_TIME := 0.18
 
 ## 预览区单元格边长与方框格数
-const PREVIEW_CELL := 18.0
+const PREVIEW_CELL := 16.0
 const PREVIEW_BOX := 4
 
 ## 7 种方块的初始形态，坐标是「方框内」的相对格
@@ -69,27 +69,27 @@ const PIECES := {
 
 const PIECE_ORDER := ["I", "O", "T", "S", "Z", "J", "L"]
 
-## 纸面配色：砖块是盖在古籍纸上的暖色印块
-## 青瓷、赭黄、朱砂、苔绿、赭红、靛青、木褐
+## 砖块配色：盖在绢面上的矿物色块
+## 青瓷、赭黄、胭脂、苔绿、赭红、靛青、木褐
 const PIECE_COLORS := [
-	Color("#8aa39b"),
+	Color("#8fa89c"),
 	Color("#c9a34e"),
-	Color("#a8412f"),
+	Color("#b0465a"),
 	Color("#5d7f5a"),
 	Color("#b06a4a"),
 	Color("#4a6274"),
 	Color("#8a6a3f"),
 ]
 
-## 棋盘是「纸」，不是暗色牌桌。比背景纸略亮一档，显得是压在上面的一页
-const COLOR_BOARD_BG := Color("#f8f0d6")
-const COLOR_GRID := Color(0.52, 0.41, 0.19, 0.16)
-const COLOR_BACKDROP := Color(0.52, 0.41, 0.19, 0.05)
-const COLOR_GHOST := Color(0.42, 0.34, 0.18, 0.05)
-const COLOR_GHOST_EDGE := Color(0.42, 0.34, 0.18, 0.45)
-## 纸面上的外框与装饰线，取墨色而非金色
-const COLOR_FRAME := Color("#7d6440")
-const COLOR_DECOR := Color(0.49, 0.38, 0.18, 0.42)
+## 棋盘是「绢」，不是暗色牌桌。比背景绢面略亮一档，显得是压在上面的一层
+const COLOR_BOARD_BG := Color("#fdf6e9")
+const COLOR_GRID := Color(0.20, 0.17, 0.30, 0.13)
+const COLOR_BACKDROP := Color(0.20, 0.17, 0.30, 0.04)
+const COLOR_GHOST := Color(0.30, 0.22, 0.40, 0.05)
+const COLOR_GHOST_EDGE := Color(0.32, 0.24, 0.44, 0.45)
+## 绢面上的外框与装饰线：暗朱金
+const COLOR_FRAME := Color("#9a7358")
+const COLOR_DECOR := Color(0.34, 0.24, 0.40, 0.58)
 
 ## 棋盘：board[row][col]，0 表示空，1..7 表示已锁定的方块类型
 var board: Array = []
@@ -190,7 +190,7 @@ func start_game() -> void:
 	_spawn_piece()
 	_refresh_hud()
 	if status_label != null:
-		status_label.text = "方砖落满整行即消除，消满 %d 行过关" % TARGET_LINES
+		status_label.text = "消满 %d 行即过关" % TARGET_LINES
 	if restart_button != null:
 		restart_button.visible = false
 	if result_panel != null:
@@ -635,11 +635,10 @@ func _play(sound: String, extra_db: float = 0.0) -> void:
 # ================================================================ 界面
 
 func _build_ui() -> void:
-	# 纸面背景：和 3D 书房里摊开的那本古籍是同一张纸
-	var paper := PaperBackground.new()
-	paper.style = PaperBackground.Style.SHEET
-	paper.column_gap = 104.0
-	add_child(paper)
+	# 绢本黄昏底的背景：暖金天光 + 藕粉花影 + 飘落花瓣
+	var bg := SilkBackground.new()
+	bg.style = SilkBackground.Style.SHEET
+	add_child(bg)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -715,6 +714,8 @@ func _build_ui() -> void:
 	right.add_child(restart_button)
 
 	var exit_button := MinigameUI.make_paper_button("离开", SharedUI.FONT_BODY, MinigameUI.CINNABAR)
+	exit_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	exit_button.custom_minimum_size = Vector2(132, 42)
 	exit_button.pressed.connect(_request_exit)
 	right.add_child(exit_button)
 
@@ -762,6 +763,21 @@ func _draw_board(canvas: CanvasItem) -> void:
 	var board_rect := Rect2(Vector2.ZERO, Vector2(width, height))
 
 	canvas.draw_rect(board_rect, COLOR_BOARD_BG, true)
+	# 绢面受光：顶上一抹暖、底下一层冷，整块才不是死白
+	canvas.draw_polygon(
+		PackedVector2Array([
+			Vector2(0.0, 0.0),
+			Vector2(width, 0.0),
+			Vector2(width, height),
+			Vector2(0.0, height),
+		]),
+		PackedColorArray([
+			Color(1.0, 0.84, 0.58, 0.16),
+			Color(1.0, 0.84, 0.58, 0.16),
+			Color(0.62, 0.52, 0.78, 0.10),
+			Color(0.62, 0.52, 0.78, 0.10),
+		])
+	)
 	_draw_wall_backdrop(canvas, width, height)
 	_draw_grid(canvas, width, height)
 
@@ -814,8 +830,8 @@ func _draw_wall_backdrop(canvas: CanvasItem, width: float, height: float) -> voi
 		course += 1
 
 	# 底部城门：两根门柱 + 半圆拱，墨线线描
-	var gate_w := width * 0.42
-	var gate_h := 96.0
+	var gate_w := width * 0.36
+	var gate_h := 74.0
 	var cx := width * 0.5
 	var top := height - gate_h
 	canvas.draw_line(Vector2(cx - gate_w * 0.5, height), Vector2(cx - gate_w * 0.5, top + gate_w * 0.5), COLOR_DECOR, 1.5)
@@ -835,7 +851,7 @@ func _draw_merlons(canvas: CanvasItem, width: float) -> void:
 	var step := CELL * 2.0
 	var x := step * 0.5
 	while x + CELL * 0.7 <= width:
-		canvas.draw_line(Vector2(x, -4.0), Vector2(x + CELL * 0.7, -4.0), COLOR_DECOR, 3.0)
+		canvas.draw_line(Vector2(x, -5.0), Vector2(x + CELL * 0.66, -5.0), COLOR_DECOR, 4.0)
 		x += step
 
 

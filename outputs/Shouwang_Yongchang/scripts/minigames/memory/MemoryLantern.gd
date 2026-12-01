@@ -306,11 +306,10 @@ func mistakes() -> int:
 # ---------------------------------------------------------------- 界面
 
 func _build_ui() -> void:
-	# 摊开的书页：和 3D 书房里那本古籍同一套纸墨
-	var paper := PaperBackground.new()
-	paper.style = PaperBackground.Style.BOOK
-	paper.column_gap = 100.0
-	add_child(paper)
+	# 摊开的绢面：中心有灯下暖光，和过场插画里那间书房是一套光
+	var bg := SilkBackground.new()
+	bg.style = SilkBackground.Style.BOOK
+	add_child(bg)
 
 	_font = MinigameUI.font()
 
@@ -511,20 +510,20 @@ class CardView extends Control:
 			Vector2(full.size.x * sx, full.size.y)
 		)
 
-		# 纸牌：背面是压深一档的纸，正面是本白纸，翻开的瞬间有明显提亮
+		# 牌面：背面是夜色的绢，正面是受光的绢白，翻开的瞬间有明显提亮
 		var bg: Color
 		var border: Color
 		if done:
-			bg = MinigameUI.PAPER_WARM.lightened(0.35).lerp(tint, 0.14)
+			bg = MinigameUI.PAPER_WARM.lerp(tint, 0.16)
 			border = MinigameUI.JADE
 		elif up:
-			bg = MinigameUI.PAPER_WARM.lightened(0.40)
-			border = tint.darkened(0.05)
+			bg = MinigameUI.PAPER_WARM.lightened(0.22)
+			border = tint.darkened(0.08)
 		else:
-			bg = MinigameUI.PAPER_DEEP.darkened(0.10)
-			border = MinigameUI.GOLD if hovered else Color("#8a6b3e")
+			bg = MinigameUI.DUSK
+			border = MinigameUI.GOLD if hovered else Color(MinigameUI.GOLD.r, MinigameUI.GOLD.g, MinigameUI.GOLD.b, 0.55)
 		if hovered and not up:
-			bg = bg.lightened(0.12)
+			bg = bg.lightened(0.10)
 
 		_draw_card_base(rect, bg, border)
 
@@ -540,9 +539,9 @@ class CardView extends Control:
 
 
 	func _draw_card_base(rect: Rect2, bg: Color, border: Color) -> void:
-		# 一层很淡的投影，让纸牌从纸面上「浮」起来
+		# 一层很淡的投影，让牌从绢面上「浮」起来
 		var shadow := StyleBoxFlat.new()
-		shadow.bg_color = Color(0.30, 0.22, 0.10, 0.13)
+		shadow.bg_color = Color(0.24, 0.15, 0.26, 0.18)
 		shadow.set_corner_radius_all(4)
 		draw_style_box(shadow, Rect2(rect.position + Vector2(1.5, 2.5), rect.size))
 
@@ -564,20 +563,30 @@ class CardView extends Control:
 			draw_style_box(line, inner)
 
 
-	## 背面：一盏小灯笼的墨线剪影
+	## 背面：夜色绢上的一盏暖灯，是这套牌唯一的暖光
 	func _draw_back(rect: Rect2, center: Vector2) -> void:
-		var ink := MinigameUI.INK_SOFT
-		var w := rect.size.x * 0.30
+		var gold := MinigameUI.GOLD
+		var w := rect.size.x * 0.32
 		var h := rect.size.y * 0.34
 		var body := Rect2(center - Vector2(w, h) * 0.5, Vector2(w, h))
 
-		# 提绳
-		draw_line(Vector2(center.x, rect.position.y + 7.0), Vector2(center.x, body.position.y - 2.0), ink, 1.2)
+		# 灯下的光晕：一圈圈叠出来，落在深色绢面上才有灯火的感觉
+		for i in range(12):
+			var t := 1.0 - float(i) / 12.0
+			draw_circle(center, rect.size.x * 0.46 * t, Color(1.0, 0.82, 0.52, 0.016))
 
-		# 灯身
+		# 提绳
+		draw_line(
+			Vector2(center.x, rect.position.y + 6.0),
+			Vector2(center.x, body.position.y - 2.0),
+			Color(gold.r, gold.g, gold.b, 0.50),
+			1.2
+		)
+
+		# 灯身：暖金半透，像纸糊的灯罩
 		var box := StyleBoxFlat.new()
-		box.bg_color = Color(ink.r, ink.g, ink.b, 0.07)
-		box.border_color = Color(ink.r, ink.g, ink.b, 0.72)
+		box.bg_color = Color(1.0, 0.84, 0.58, 0.30)
+		box.border_color = Color(gold.r, gold.g, gold.b, 0.85)
 		box.set_border_width_all(1)
 		box.set_corner_radius_all(int(w * 0.40))
 		draw_style_box(box, body)
@@ -585,24 +594,34 @@ class CardView extends Control:
 		# 三道骨架线，一眼就认出是灯笼
 		for t: float in [0.26, 0.5, 0.74]:
 			var x: float = body.position.x + body.size.x * t
-			draw_line(Vector2(x, body.position.y + 2.5), Vector2(x, body.end.y - 2.5), Color(ink.r, ink.g, ink.b, 0.34), 1.0)
+			draw_line(
+				Vector2(x, body.position.y + 2.0),
+				Vector2(x, body.end.y - 2.0),
+				Color(gold.r, gold.g, gold.b, 0.30),
+				1.0
+			)
 
 		# 上下灯盖
-		draw_rect(Rect2(body.position.x - 2.5, body.position.y - 3.5, body.size.x + 5.0, 2.5), Color(ink.r, ink.g, ink.b, 0.80), true)
-		draw_rect(Rect2(body.position.x - 2.5, body.end.y + 1.0, body.size.x + 5.0, 2.5), Color(ink.r, ink.g, ink.b, 0.80), true)
+		draw_rect(Rect2(body.position.x - 2.5, body.position.y - 3.5, body.size.x + 5.0, 2.5), Color(gold.r, gold.g, gold.b, 0.90), true)
+		draw_rect(Rect2(body.position.x - 2.5, body.end.y + 1.0, body.size.x + 5.0, 2.5), Color(gold.r, gold.g, gold.b, 0.90), true)
 
-		# 灯芯：一点朱砂，整张牌唯一的暖色
-		draw_circle(center, w * 0.14, MinigameUI.with_alpha(MinigameUI.CINNABAR, 0.45))
+		# 灯芯
+		draw_circle(center, w * 0.16, Color(1.0, 0.93, 0.74, 0.85))
 
 		# 流苏
-		draw_line(Vector2(center.x, body.end.y + 3.5), Vector2(center.x, body.end.y + 12.0), ink, 1.2)
+		draw_line(
+			Vector2(center.x, body.end.y + 3.5),
+			Vector2(center.x, body.end.y + 12.0),
+			Color(gold.r, gold.g, gold.b, 0.55),
+			1.2
+		)
 
 
 	## 正面：淡彩圆 + 墨彩图案 + 名称
 	func _draw_front(rect: Rect2, tint: Color, center: Vector2, sx: float) -> void:
-		var bg := MinigameUI.PAPER_WARM.lightened(0.40)
+		var bg := MinigameUI.PAPER_WARM.lightened(0.22)
 		if done:
-			bg = MinigameUI.PAPER_WARM.lightened(0.35).lerp(tint, 0.14)
+			bg = MinigameUI.PAPER_WARM.lerp(tint, 0.16)
 		var icon_center := center + Vector2(0, -rect.size.y * 0.08)
 		var radius := rect.size.x * 0.34
 		draw_circle(icon_center, radius, Color(tint.r, tint.g, tint.b, 0.13))

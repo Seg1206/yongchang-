@@ -70,11 +70,10 @@ func _ready() -> void:
 # ---------------------------------------------------------------- 界面
 
 func _build_ui() -> void:
-	# 整页纸：和 3D 书房里摊开的古籍同一套纸墨
-	var paper := PaperBackground.new()
-	paper.style = PaperBackground.Style.BOOK
-	paper.column_gap = 108.0
-	add_child(paper)
+	# 整幅绢面：和过场插画同一套暖金夕照
+	var bg := SilkBackground.new()
+	bg.style = SilkBackground.Style.BOOK
+	add_child(bg)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -141,7 +140,7 @@ func _build_game_button(entry: Dictionary) -> Control:
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(_try_open.bind(entry["id"]))
 	button.custom_minimum_size = Vector2(286, 100)
-	button.add_theme_stylebox_override("normal", _card_box(MinigameUI.PAPER_WARM, Color("#8a6b3e")))
+	button.add_theme_stylebox_override("normal", _card_box(MinigameUI.PAPER_WARM, MinigameUI.PLUM_LINE))
 	button.add_theme_stylebox_override("hover", _card_box(MinigameUI.PAPER_WARM.lightened(0.35), MinigameUI.GOLD))
 	button.add_theme_stylebox_override("pressed", _card_box(MinigameUI.PAPER_DEEP, MinigameUI.CINNABAR))
 	button.add_theme_stylebox_override("disabled", _card_box(MinigameUI.PAPER_DEEP.lerp(MinigameUI.PAPER, 0.5), MinigameUI.INK_FAINT))
@@ -183,7 +182,7 @@ static func _card_box(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.content_margin_right = 10
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
-	sb.shadow_color = Color(0.30, 0.22, 0.10, 0.14)
+	sb.shadow_color = Color(0.24, 0.15, 0.26, 0.18)
 	sb.shadow_size = 3
 	sb.shadow_offset = Vector2(1.5, 2.0)
 	return sb
