@@ -29,18 +29,23 @@ const FLIP_TIME := 0.14
 
 ## 八种记忆物件（配八种墨彩，图案本身也是矢量的，不依赖字体认牌）
 ## 注意：卡背画的是灯笼，所以图案里不再放灯笼，避免正面与背面混淆
-## 色值按「在米黄纸面上画」来定，所以是中深色的矿物颜料，不是荧光色
+## 色值统一压过一档饱和度，落在「淡彩工笔」的调子上，
+## 免得在藕粉天光里显得像贴上去的色块
 const SYMBOLS := ["桃花", "书签", "玉佩", "古书", "竹简", "折扇", "茶盏", "铜钱"]
 const TINTS := [
-	Color("#c2596b"),
-	Color("#a87332"),
-	Color("#3f7d68"),
-	Color("#7a5230"),
-	Color("#6b8a3a"),
-	Color("#4a6f8a"),
-	Color("#9a8540"),
-	Color("#b08a2e"),
+	Color("#bf7b86"), ## 桃花：藕粉
+	Color("#b1884e"), ## 书签：藤黄
+	Color("#6d9a8c"), ## 玉佩：青瓷
+	Color("#8f6a55"), ## 古书：檀褐
+	Color("#7d9268"), ## 竹简：苔绿
+	Color("#5f7c93"), ## 折扇：黛青
+	Color("#a98a52"), ## 茶盏：缃色
+	Color("#9c7a4c"), ## 铜钱：古铜
 ]
+
+## 牌面：正面是受光的绢，背面是夜色绢
+const CARD_FRONT := Color("#fbf1ea")
+const CARD_BACK := Color("#392c40")
 
 ## 牌堆：每个格子存图案编号
 var cards: Array[int] = []
@@ -510,20 +515,20 @@ class CardView extends Control:
 			Vector2(full.size.x * sx, full.size.y)
 		)
 
-		# 牌面：背面是夜色的绢，正面是受光的绢白，翻开的瞬间有明显提亮
+		# 牌面：正面是受光的绢，背面是夜色绢，翻开的瞬间有明显提亮
 		var bg: Color
 		var border: Color
 		if done:
-			bg = MinigameUI.PAPER_WARM.lerp(tint, 0.16)
-			border = MinigameUI.JADE
+			bg = CARD_FRONT.lerp(tint, 0.12)
+			border = MinigameUI.JADE.darkened(0.10)
 		elif up:
-			bg = MinigameUI.PAPER_WARM.lightened(0.22)
-			border = tint.darkened(0.08)
+			bg = CARD_FRONT
+			border = tint.lerp(MinigameUI.INK, 0.18)
 		else:
-			bg = MinigameUI.DUSK
+			bg = CARD_BACK
 			border = MinigameUI.GOLD if hovered else Color(MinigameUI.GOLD.r, MinigameUI.GOLD.g, MinigameUI.GOLD.b, 0.55)
 		if hovered and not up:
-			bg = bg.lightened(0.10)
+			bg = bg.lightened(0.08)
 
 		_draw_card_base(rect, bg, border)
 
@@ -566,65 +571,102 @@ class CardView extends Control:
 	## 背面：夜色绢上的一盏暖灯，是这套牌唯一的暖光
 	func _draw_back(rect: Rect2, center: Vector2) -> void:
 		var gold := MinigameUI.GOLD
-		var w := rect.size.x * 0.32
-		var h := rect.size.y * 0.34
-		var body := Rect2(center - Vector2(w, h) * 0.5, Vector2(w, h))
+		var w := rect.size.x * 0.58
+		var h := rect.size.y * 0.46
+		var top := center.y - h * 0.5
+		var bottom := center.y + h * 0.5
 
-		# 灯下的光晕：一圈圈叠出来，落在深色绢面上才有灯火的感觉
-		for i in range(12):
-			var t := 1.0 - float(i) / 12.0
-			draw_circle(center, rect.size.x * 0.46 * t, Color(1.0, 0.82, 0.52, 0.016))
+		# 灯火的光晕：落在夜色绢面上，这盏灯才是「亮着的」
+		for i in range(18):
+			var t := 1.0 - float(i) / 18.0
+			draw_circle(center, rect.size.x * 0.78 * t, Color(1.0, 0.70, 0.34, 0.036))
 
-		# 提绳
+		# 提绳与挂环
+		var hook_y := rect.position.y + 4.5
 		draw_line(
-			Vector2(center.x, rect.position.y + 6.0),
-			Vector2(center.x, body.position.y - 2.0),
-			Color(gold.r, gold.g, gold.b, 0.50),
+			Vector2(center.x, hook_y),
+			Vector2(center.x, top - rect.size.y * 0.10),
+			Color(gold.r, gold.g, gold.b, 0.45),
+			1.0
+		)
+		draw_circle(Vector2(center.x, hook_y + 1.8), 1.7, Color(gold.r, gold.g, gold.b, 0.55))
+
+		# 灯身：鼓腹轮廓 + 竖向受光（上亮下暗），一层就够，叠第二层会出横纹
+		var steps := 40
+		var lit := Color(1.0, 0.91, 0.72)
+		var deep := Color(0.78, 0.50, 0.26)
+		var pts := PackedVector2Array()
+		var cols := PackedColorArray()
+		for i in range(steps + 1):
+			var t := float(i) / float(steps)
+			pts.append(Vector2(center.x - w * 0.5 * _barrel_half(t), top + h * t))
+			cols.append(lit.lerp(deep, t))
+		for i in range(steps, -1, -1):
+			var t := float(i) / float(steps)
+			pts.append(Vector2(center.x + w * 0.5 * _barrel_half(t), top + h * t))
+			cols.append(lit.lerp(deep, t))
+		draw_polygon(pts, cols)
+
+		# 轮廓：细金线，开启抗锯齿，鼓腹才不会出现折角
+		var outline := pts.duplicate()
+		outline.append(pts[0])
+		draw_polyline(outline, Color(gold.r, gold.g, gold.b, 0.85), 1.2, true)
+
+		# 骨架：顺着鼓腹走的两道弧，压在灯身上是暗线
+		for ratio: float in [-0.54, 0.54]:
+			var rib := PackedVector2Array()
+			for i in range(13):
+				var t := float(i) / 12.0
+				rib.append(Vector2(center.x + w * 0.5 * _barrel_half(t) * ratio, top + h * t))
+			draw_polyline(rib, Color(0.52, 0.33, 0.16, 0.44), 1.0, true)
+
+		# 灯头 / 灯脚的梯形压边
+		_draw_cap(Vector2(center.x, top), w * 0.90, 5.0, gold)
+		_draw_cap(Vector2(center.x, bottom), w * 0.90, 5.0, gold)
+
+		# 流苏：一个结 + 三根散穗
+		var tassel_y := bottom + 5.0
+		var tassel_len := rect.size.y * 0.085
+		draw_line(
+			Vector2(center.x, tassel_y),
+			Vector2(center.x, tassel_y + tassel_len),
+			Color(gold.r, gold.g, gold.b, 0.60),
 			1.2
 		)
-
-		# 灯身：暖金半透，像纸糊的灯罩
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color(1.0, 0.84, 0.58, 0.30)
-		box.border_color = Color(gold.r, gold.g, gold.b, 0.85)
-		box.set_border_width_all(1)
-		box.set_corner_radius_all(int(w * 0.40))
-		draw_style_box(box, body)
-
-		# 三道骨架线，一眼就认出是灯笼
-		for t: float in [0.26, 0.5, 0.74]:
-			var x: float = body.position.x + body.size.x * t
+		draw_circle(Vector2(center.x, tassel_y + tassel_len * 0.45), 1.5, Color(gold.r, gold.g, gold.b, 0.70))
+		for k: int in [-1, 0, 1]:
 			draw_line(
-				Vector2(x, body.position.y + 2.0),
-				Vector2(x, body.end.y - 2.0),
-				Color(gold.r, gold.g, gold.b, 0.30),
-				1.0
+				Vector2(center.x, tassel_y + tassel_len * 0.95),
+				Vector2(center.x + float(k) * 3.2, tassel_y + tassel_len * 2.2),
+				Color(gold.r, gold.g, gold.b, 0.45),
+				1.0,
+				true
 			)
 
-		# 上下灯盖
-		draw_rect(Rect2(body.position.x - 2.5, body.position.y - 3.5, body.size.x + 5.0, 2.5), Color(gold.r, gold.g, gold.b, 0.90), true)
-		draw_rect(Rect2(body.position.x - 2.5, body.end.y + 1.0, body.size.x + 5.0, 2.5), Color(gold.r, gold.g, gold.b, 0.90), true)
+	## 鼓腹的半宽系数：t 为 0..1 的纵向位置，中间最宽
+	func _barrel_half(t: float) -> float:
+		return 0.56 + 0.44 * sin(PI * t)
 
-		# 灯芯
-		draw_circle(center, w * 0.16, Color(1.0, 0.93, 0.74, 0.85))
-
-		# 流苏
-		draw_line(
-			Vector2(center.x, body.end.y + 3.5),
-			Vector2(center.x, body.end.y + 12.0),
-			Color(gold.r, gold.g, gold.b, 0.55),
-			1.2
-		)
+	## 灯头 / 灯脚的梯形压边
+	func _draw_cap(at: Vector2, w: float, h: float, gold: Color) -> void:
+		var pts := PackedVector2Array([
+			Vector2(at.x - w * 0.5, at.y - h * 0.5),
+			Vector2(at.x + w * 0.5, at.y - h * 0.5),
+			Vector2(at.x + w * 0.36, at.y + h * 0.5),
+			Vector2(at.x - w * 0.36, at.y + h * 0.5),
+		])
+		draw_colored_polygon(pts, Color(gold.r, gold.g, gold.b, 0.85))
 
 
 	## 正面：淡彩圆 + 墨彩图案 + 名称
 	func _draw_front(rect: Rect2, tint: Color, center: Vector2, sx: float) -> void:
-		var bg := MinigameUI.PAPER_WARM.lightened(0.22)
+		var bg := CARD_FRONT
 		if done:
-			bg = MinigameUI.PAPER_WARM.lerp(tint, 0.16)
+			bg = CARD_FRONT.lerp(tint, 0.12)
 		var icon_center := center + Vector2(0, -rect.size.y * 0.08)
 		var radius := rect.size.x * 0.34
-		draw_circle(icon_center, radius, Color(tint.r, tint.g, tint.b, 0.13))
+		draw_circle(icon_center, radius, Color(tint.r, tint.g, tint.b, 0.16))
+		draw_arc(icon_center, radius, 0.0, TAU, 32, Color(tint.r, tint.g, tint.b, 0.34), 1.0, true)
 		MemoryLantern.draw_symbol(self, symbol, icon_center, radius * 0.92, tint, bg)
 
 		if font != null and sx > 0.75:
