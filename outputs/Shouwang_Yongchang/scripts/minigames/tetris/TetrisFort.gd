@@ -69,21 +69,27 @@ const PIECES := {
 
 const PIECE_ORDER := ["I", "O", "T", "S", "Z", "J", "L"]
 
-## 古堡主题配色：青瓦、沙石、朱漆、苔绿、旧砖、石青、木褐
+## 纸面配色：砖块是盖在古籍纸上的暖色印块
+## 青瓷、赭黄、朱砂、苔绿、赭红、靛青、木褐
 const PIECE_COLORS := [
-	Color(0.55, 0.62, 0.66),
-	Color(0.82, 0.70, 0.42),
-	Color(0.72, 0.32, 0.28),
-	Color(0.42, 0.66, 0.48),
-	Color(0.78, 0.45, 0.35),
-	Color(0.45, 0.55, 0.72),
-	Color(0.60, 0.42, 0.28),
+	Color("#8aa39b"),
+	Color("#c9a34e"),
+	Color("#a8412f"),
+	Color("#5d7f5a"),
+	Color("#b06a4a"),
+	Color("#4a6274"),
+	Color("#8a6a3f"),
 ]
 
-const COLOR_BOARD_BG := Color(0.075, 0.068, 0.060, 1.0)
-const COLOR_GRID := Color(1.0, 1.0, 1.0, 0.035)
-const COLOR_BACKDROP := Color(1.0, 0.92, 0.72, 0.055)
-const COLOR_GHOST := Color(0.92, 0.88, 0.78, 0.16)
+## 棋盘是「纸」，不是暗色牌桌。比背景纸略亮一档，显得是压在上面的一页
+const COLOR_BOARD_BG := Color("#f8f0d6")
+const COLOR_GRID := Color(0.52, 0.41, 0.19, 0.16)
+const COLOR_BACKDROP := Color(0.52, 0.41, 0.19, 0.05)
+const COLOR_GHOST := Color(0.42, 0.34, 0.18, 0.05)
+const COLOR_GHOST_EDGE := Color(0.42, 0.34, 0.18, 0.45)
+## 纸面上的外框与装饰线，取墨色而非金色
+const COLOR_FRAME := Color("#7d6440")
+const COLOR_DECOR := Color(0.49, 0.38, 0.18, 0.42)
 
 ## 棋盘：board[row][col]，0 表示空，1..7 表示已锁定的方块类型
 var board: Array = []
@@ -123,6 +129,7 @@ var _bag: Array = []
 ## 界面节点
 var board_view: Control
 var next_view: Control
+var title_label: Label
 var score_label: Label
 var lines_label: Label
 var level_label: Label
@@ -628,36 +635,41 @@ func _play(sound: String, extra_db: float = 0.0) -> void:
 # ================================================================ 界面
 
 func _build_ui() -> void:
-	SharedUI.add_full_background(self)
+	# 纸面背景：和 3D 书房里摊开的那本古籍是同一张纸
+	var paper := PaperBackground.new()
+	paper.style = PaperBackground.Style.SHEET
+	paper.column_gap = 104.0
+	add_child(paper)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
+	row.add_theme_constant_override("separation", 26)
 	center.add_child(row)
 
 	# --- 左：标题 + 棋盘 ---
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 10)
+	left.add_theme_constant_override("separation", 8)
 	row.add_child(left)
 
-	left.add_child(SharedUI.make_title("永昌堡 · 城砖"))
+	title_label = MinigameUI.make_label("永昌堡 · 城砖", 26, MinigameUI.INK)
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	left.add_child(title_label)
 
 	board_view = BoardView.new()
 	board_view.host = self
 	board_view.custom_minimum_size = Vector2(COLS * CELL, ROWS * CELL)
 	left.add_child(board_view)
 
-	# --- 右：数据 + 预览 + 说明 ---
+	# --- 右：数据 + 预览 + 说明（墨绿卡片，与书房 HUD 同色） ---
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 10)
-	right.custom_minimum_size = Vector2(220, 0)
+	right.custom_minimum_size = Vector2(224, 0)
 	row.add_child(right)
 
-	var panel := PanelContainer.new()
-	SharedUI.style_panel(panel)
+	var panel := MinigameUI.make_ink_panel()
 	right.add_child(panel)
 
 	var stats := VBoxContainer.new()
@@ -669,18 +681,14 @@ func _build_ui() -> void:
 	level_label = _make_stat(stats, "等级：1")
 
 	# 下一个方块预览
-	var next_panel := PanelContainer.new()
-	SharedUI.style_panel(next_panel)
+	var next_panel := MinigameUI.make_ink_panel()
 	right.add_child(next_panel)
 
 	var next_box := VBoxContainer.new()
 	next_box.add_theme_constant_override("separation", 4)
 	next_panel.add_child(next_box)
 
-	var next_title := Label.new()
-	next_title.text = "下一个"
-	next_title.add_theme_font_size_override("font_size", SharedUI.FONT_SMALL)
-	next_title.add_theme_color_override("font_color", SharedUI.COLOR_INK)
+	var next_title := MinigameUI.make_label("下一个", SharedUI.FONT_SMALL, MinigameUI.SAND)
 	next_box.add_child(next_title)
 
 	next_view = NextPieceView.new()
@@ -688,31 +696,26 @@ func _build_ui() -> void:
 	next_view.custom_minimum_size = Vector2(PREVIEW_BOX * PREVIEW_CELL, PREVIEW_BOX * PREVIEW_CELL)
 	next_box.add_child(next_view)
 
-	status_label = Label.new()
-	status_label.text = ""
+	# 状态提示在卡片之外，落在纸面上，必须用墨色才看得清
+	status_label = MinigameUI.make_label(" ", SharedUI.FONT_SMALL, MinigameUI.INK_SOFT)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.custom_minimum_size = Vector2(200, 56)
-	status_label.add_theme_font_size_override("font_size", SharedUI.FONT_SMALL)
-	status_label.add_theme_color_override("font_color", SharedUI.COLOR_INK)
+	status_label.custom_minimum_size = Vector2(200, 52)
 	right.add_child(status_label)
 
-	var help := Label.new()
-	help.text = "← →  移动\n↑ / W  旋转\n↓ / S  软降\n空格  直落\nR  重开　Esc  退出"
-	help.add_theme_font_size_override("font_size", SharedUI.FONT_SMALL)
-	help.add_theme_color_override("font_color", Color(0.72, 0.68, 0.60, 1.0))
+	var help := MinigameUI.make_label(
+		"← →  移动\n↑ / W  旋转\n↓ / S  软降\n空格  直落\nR  重开　Esc  退出",
+		SharedUI.FONT_SMALL,
+		MinigameUI.INK_FAINT
+	)
 	right.add_child(help)
 
-	restart_button = Button.new()
-	restart_button.text = "再来一局"
+	restart_button = MinigameUI.make_paper_button("再来一局", SharedUI.FONT_BODY)
 	restart_button.visible = false
 	restart_button.pressed.connect(start_game)
-	SharedUI.style_button(restart_button, SharedUI.COLOR_GREEN)
 	right.add_child(restart_button)
 
-	var exit_button := Button.new()
-	exit_button.text = "离开"
+	var exit_button := MinigameUI.make_paper_button("离开", SharedUI.FONT_BODY, MinigameUI.CINNABAR)
 	exit_button.pressed.connect(_request_exit)
-	SharedUI.style_button(exit_button, SharedUI.COLOR_RED)
 	right.add_child(exit_button)
 
 	# 音效与结算面板：最后添加，保证面板盖在所有内容之上
@@ -724,23 +727,13 @@ func _build_ui() -> void:
 	result_panel.exit_pressed.connect(_on_result_exit)
 	add_child(result_panel)
 
-	# 项目默认字体不含中文，统一换成系统字体
-	_apply_cjk_font(self)
-
-
-## 递归给所有 Label / Button 换上支持中文的字体
-func _apply_cjk_font(node: Node) -> void:
-	for child in node.get_children():
-		if child is Label or child is Button:
-			child.add_theme_font_override("font", MinigameUI.font())
-		_apply_cjk_font(child)
+	# 项目默认字体不含中文，统一换成系统字体；标题单独用衬线体
+	MinigameUI.apply_font_to_tree(self)
+	title_label.add_theme_font_override("font", MinigameUI.serif_font())
 
 
 func _make_stat(parent: Node, text: String) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", SharedUI.FONT_BODY)
-	label.add_theme_color_override("font_color", SharedUI.COLOR_GOLD)
+	var label := MinigameUI.make_label(text, SharedUI.FONT_BODY, MinigameUI.CREAM)
 	parent.add_child(label)
 	return label
 
@@ -792,18 +785,20 @@ func _draw_board(canvas: CanvasItem) -> void:
 			if by >= 0:
 				_draw_brick(canvas, bx, by, color)
 
-	# 消行白闪
+	# 消行闪白（纸面上用接近纯白的暖白，闪完就消失）
 	if _clearing:
 		var ratio: float = clampf(_clear_timer / CLEAR_FLASH_TIME, 0.0, 1.0)
 		for row in _flash_rows:
-			canvas.draw_rect(Rect2(0, row * CELL, width, CELL), Color(1.0, 0.97, 0.88, 0.75 * ratio), true)
+			canvas.draw_rect(Rect2(0, row * CELL, width, CELL), Color(1.0, 0.99, 0.93, 0.88 * ratio), true)
 
-	# 外框 + 箭垛
-	canvas.draw_rect(board_rect, SharedUI.COLOR_GOLD, false, 2.0)
+	# 双线版框，像古籍页面的边栏
+	canvas.draw_rect(board_rect, COLOR_FRAME, false, 2.0)
+	canvas.draw_rect(board_rect.grow(-4.0), MinigameUI.with_alpha(COLOR_FRAME, 0.45), false, 1.0)
 	_draw_merlons(canvas, width)
+	_draw_seal(canvas, width, height)
 
 
-## 城墙背景：淡砖缝 + 底部城门拱
+## 城墙背景：淡墨砖缝 + 底部城门拱
 func _draw_wall_backdrop(canvas: CanvasItem, width: float, height: float) -> void:
 	var brick_h := 40.0
 	var brick_w := 64.0
@@ -818,15 +813,14 @@ func _draw_wall_backdrop(canvas: CanvasItem, width: float, height: float) -> voi
 		y += brick_h
 		course += 1
 
-	# 底部城门：两根门柱 + 半圆拱
+	# 底部城门：两根门柱 + 半圆拱，墨线线描
 	var gate_w := width * 0.42
 	var gate_h := 96.0
 	var cx := width * 0.5
 	var top := height - gate_h
-	var gate_color := Color(0.83, 0.66, 0.32, 0.13)
-	canvas.draw_line(Vector2(cx - gate_w * 0.5, height), Vector2(cx - gate_w * 0.5, top + gate_w * 0.5), gate_color, 2.0)
-	canvas.draw_line(Vector2(cx + gate_w * 0.5, height), Vector2(cx + gate_w * 0.5, top + gate_w * 0.5), gate_color, 2.0)
-	canvas.draw_arc(Vector2(cx, top + gate_w * 0.5), gate_w * 0.5, PI, TAU, 24, gate_color, 2.0)
+	canvas.draw_line(Vector2(cx - gate_w * 0.5, height), Vector2(cx - gate_w * 0.5, top + gate_w * 0.5), COLOR_DECOR, 1.5)
+	canvas.draw_line(Vector2(cx + gate_w * 0.5, height), Vector2(cx + gate_w * 0.5, top + gate_w * 0.5), COLOR_DECOR, 1.5)
+	canvas.draw_arc(Vector2(cx, top + gate_w * 0.5), gate_w * 0.5, PI, TAU, 24, COLOR_DECOR, 1.5)
 
 
 func _draw_grid(canvas: CanvasItem, width: float, height: float) -> void:
@@ -836,22 +830,30 @@ func _draw_grid(canvas: CanvasItem, width: float, height: float) -> void:
 		canvas.draw_line(Vector2(0, row * CELL), Vector2(width, row * CELL), COLOR_GRID, 1.0)
 
 
-## 顶部箭垛：城墙垛口的剪影
+## 顶部箭垛：墨色短垛，压在版框上沿之外
 func _draw_merlons(canvas: CanvasItem, width: float) -> void:
-	var color := Color(0.83, 0.66, 0.32, 0.55)
 	var step := CELL * 2.0
 	var x := step * 0.5
-	while x + CELL <= width:
-		canvas.draw_rect(Rect2(x, -6, CELL, 5), color, true)
+	while x + CELL * 0.7 <= width:
+		canvas.draw_line(Vector2(x, -4.0), Vector2(x + CELL * 0.7, -4.0), COLOR_DECOR, 3.0)
 		x += step
 
 
-## 一块砖：底砖 + 错缝砖缝 + 顶部高光 + 底部阴影
+## 右下角的朱砂小印，给整张纸一点「藏书章」的意思
+func _draw_seal(canvas: CanvasItem, width: float, height: float) -> void:
+	var side := 17.0
+	var pos := Vector2(width - side - 8.0, height - side - 8.0)
+	var c := MinigameUI.with_alpha(MinigameUI.CINNABAR, 0.55)
+	canvas.draw_rect(Rect2(pos, Vector2(side, side)), c, false, 1.5)
+	canvas.draw_rect(Rect2(pos + Vector2(3.5, 3.5), Vector2(side - 7.0, side - 7.0)), MinigameUI.with_alpha(MinigameUI.CINNABAR, 0.32), true)
+
+
+## 一块砖：纸面上的暖色印块，深墨描边 + 错缝砖纹
 func _draw_brick(canvas: CanvasItem, col: int, row: int, color: Color) -> void:
 	var rect := Rect2(col * CELL + 1.5, row * CELL + 1.5, CELL - 3.0, CELL - 3.0)
 	canvas.draw_rect(rect, color, true)
 
-	var mortar := color.darkened(0.48)
+	var mortar := color.darkened(0.40)
 	var mid_y := rect.position.y + rect.size.y * 0.5
 	canvas.draw_line(Vector2(rect.position.x, mid_y), Vector2(rect.end.x, mid_y), mortar, 1.0)
 
@@ -862,12 +864,13 @@ func _draw_brick(canvas: CanvasItem, col: int, row: int, color: Color) -> void:
 	var vx_bottom := rect.position.x + rect.size.x * (1.0 - ratio)
 	canvas.draw_line(Vector2(vx_bottom, mid_y), Vector2(vx_bottom, rect.end.y), mortar, 1.0)
 
-	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 2.5)), color.lightened(0.30), true)
-	canvas.draw_rect(Rect2(rect.position + Vector2(0, rect.size.y - 2.5), Vector2(rect.size.x, 2.5)), color.darkened(0.32), true)
-	canvas.draw_rect(rect, color.darkened(0.45), false, 1.0)
+	# 上沿受光、下沿落影，都克制一点，避免在纸上太「塑料」
+	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 2.0)), color.lightened(0.18), true)
+	canvas.draw_rect(Rect2(rect.position + Vector2(0, rect.size.y - 2.0), Vector2(rect.size.x, 2.0)), color.darkened(0.26), true)
+	canvas.draw_rect(rect, color.darkened(0.55), false, 1.0)
 
 
-## 幽灵落点：半透明填充 + 虚线感描边
+## 幽灵落点：淡墨填充 + 虚线框，一眼看出是「预告」不是实体砖
 func _draw_ghost(canvas: CanvasItem) -> void:
 	var ghost := _ghost_position()
 	if ghost == piece_pos:
@@ -878,9 +881,28 @@ func _draw_ghost(canvas: CanvasItem) -> void:
 		var by: int = ghost.y + cell.y
 		if by < 0:
 			continue
-		var rect := Rect2(bx * CELL + 2.5, by * CELL + 2.5, CELL - 5.0, CELL - 5.0)
+		var rect := Rect2(bx * CELL + 3.5, by * CELL + 3.5, CELL - 7.0, CELL - 7.0)
 		canvas.draw_rect(rect, COLOR_GHOST, true)
-		canvas.draw_rect(rect, Color(0.92, 0.88, 0.78, 0.42), false, 1.5)
+		_dashed_rect(canvas, rect, COLOR_GHOST_EDGE, 3.5, 3.0)
+
+
+func _dashed_rect(canvas: CanvasItem, rect: Rect2, color: Color, dash: float, gap: float) -> void:
+	_dashed_line(canvas, rect.position, Vector2(rect.end.x, rect.position.y), color, dash, gap)
+	_dashed_line(canvas, Vector2(rect.end.x, rect.position.y), rect.end, color, dash, gap)
+	_dashed_line(canvas, rect.end, Vector2(rect.position.x, rect.end.y), color, dash, gap)
+	_dashed_line(canvas, Vector2(rect.position.x, rect.end.y), rect.position, color, dash, gap)
+
+
+func _dashed_line(canvas: CanvasItem, from: Vector2, to: Vector2, color: Color, dash: float, gap: float) -> void:
+	var total := from.distance_to(to)
+	if total <= 0.01:
+		return
+	var dir := (to - from) / total
+	var pos := 0.0
+	while pos < total:
+		var seg := minf(dash, total - pos)
+		canvas.draw_line(from + dir * pos, from + dir * (pos + seg), color, 1.0)
+		pos += dash + gap
 
 
 ## 预览区绘制
@@ -902,8 +924,8 @@ func _draw_next(canvas: CanvasItem) -> void:
 			PREVIEW_CELL - 3.0
 		)
 		canvas.draw_rect(rect, color, true)
-		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 2.0)), color.lightened(0.30), true)
-		canvas.draw_rect(rect, color.darkened(0.45), false, 1.0)
+		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 1.5)), color.lightened(0.18), true)
+		canvas.draw_rect(rect, color.darkened(0.55), false, 1.0)
 
 
 # ================================================================ 内部视图类

@@ -37,7 +37,7 @@ func _ready() -> void:
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.02, 0.78)
+	dim.color = Color(0.09, 0.17, 0.16, 0.45)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -49,10 +49,12 @@ func _build() -> void:
 
 	_panel = PanelContainer.new()
 	var box := StyleBoxFlat.new()
-	box.bg_color = SharedUI.COLOR_PANEL
-	box.border_color = SharedUI.COLOR_GOLD
+	box.bg_color = MinigameUI.PAPER_WARM.lightened(0.35)
+	box.border_color = Color("#8a6b3e")
 	box.set_border_width_all(2)
-	box.set_corner_radius_all(14)
+	box.set_corner_radius_all(4)
+	box.shadow_color = Color(0.26, 0.19, 0.08, 0.28)
+	box.shadow_size = 10
 	box.content_margin_left = 30
 	box.content_margin_right = 30
 	box.content_margin_top = 24
@@ -66,11 +68,12 @@ func _build() -> void:
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	_panel.add_child(column)
 
-	_title = MinigameUI.make_label("", 28, SharedUI.COLOR_GOLD)
+	_title = MinigameUI.make_label("", 26, MinigameUI.INK)
+	_title.add_theme_font_override("font", MinigameUI.serif_font())
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_title)
 
-	_subtitle = MinigameUI.make_label("", 14, MinigameUI.with_alpha(SharedUI.COLOR_INK, 0.62))
+	_subtitle = MinigameUI.make_label("", 14, MinigameUI.INK_SOFT)
 	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_subtitle)
 
@@ -101,7 +104,7 @@ func _build() -> void:
 
 func _make_divider() -> ColorRect:
 	var line := ColorRect.new()
-	line.color = MinigameUI.with_alpha(SharedUI.COLOR_GOLD, 0.28)
+	line.color = Color(0.54, 0.42, 0.24, 0.32)
 	line.custom_minimum_size = Vector2(0, 1)
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return line
@@ -123,7 +126,7 @@ func present(
 		_build()
 
 	_title.text = title
-	_title.add_theme_color_override("font_color", SharedUI.COLOR_GREEN if success else SharedUI.COLOR_RED)
+	_title.add_theme_color_override("font_color", Color("#3f7d68") if success else MinigameUI.CINNABAR)
 	_subtitle.text = subtitle
 	_retry_button.text = retry_text
 	_exit_button.text = exit_text
@@ -133,12 +136,12 @@ func present(
 		_stats_grid.remove_child(child)
 		child.queue_free()
 	for row in stats:
-		var key: Label = MinigameUI.make_label(str(row[0]), 15, MinigameUI.with_alpha(SharedUI.COLOR_INK, 0.66))
+		var key: Label = MinigameUI.make_label(str(row[0]), 15, MinigameUI.INK_SOFT)
 		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_stats_grid.add_child(key)
 
-		var value: Label = MinigameUI.make_label(str(row[1]), 17, SharedUI.COLOR_GOLD)
+		var value: Label = MinigameUI.make_label(str(row[1]), 17, MinigameUI.INK)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_stats_grid.add_child(value)
@@ -171,17 +174,31 @@ func _apply_emphasis() -> void:
 
 
 func _style_plain(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", SharedUI.make_style_box(SharedUI.COLOR_PANEL))
-	button.add_theme_stylebox_override("hover", SharedUI.make_style_box(SharedUI.COLOR_PANEL.lightened(0.12)))
-	button.add_theme_stylebox_override("pressed", SharedUI.make_style_box(SharedUI.COLOR_PANEL.darkened(0.15)))
-	button.add_theme_color_override("font_color", SharedUI.COLOR_INK)
+	button.add_theme_stylebox_override("normal", _box(MinigameUI.PAPER_WARM, Color("#8a6b3e")))
+	button.add_theme_stylebox_override("hover", _box(MinigameUI.PAPER_WARM.lightened(0.25), MinigameUI.GOLD))
+	button.add_theme_stylebox_override("pressed", _box(MinigameUI.PAPER_DEEP, MinigameUI.CINNABAR))
+	button.add_theme_color_override("font_color", MinigameUI.INK)
 
 
 func _style_primary(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", SharedUI.make_style_box(SharedUI.COLOR_GOLD, SharedUI.COLOR_GOLD.lightened(0.25)))
-	button.add_theme_stylebox_override("hover", SharedUI.make_style_box(SharedUI.COLOR_GOLD.lightened(0.10), SharedUI.COLOR_GOLD.lightened(0.35)))
-	button.add_theme_stylebox_override("pressed", SharedUI.make_style_box(SharedUI.COLOR_GOLD.darkened(0.12), SharedUI.COLOR_GOLD))
-	button.add_theme_color_override("font_color", Color(0.12, 0.09, 0.06))
+	# 主按钮像盖了一方朱砂印
+	button.add_theme_stylebox_override("normal", _box(MinigameUI.CINNABAR, MinigameUI.CINNABAR.darkened(0.25)))
+	button.add_theme_stylebox_override("hover", _box(MinigameUI.CINNABAR.lightened(0.12), MinigameUI.CINNABAR.lightened(0.30)))
+	button.add_theme_stylebox_override("pressed", _box(MinigameUI.CINNABAR.darkened(0.18), MinigameUI.CINNABAR))
+	button.add_theme_color_override("font_color", MinigameUI.PAPER_WARM)
+
+
+func _box(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 7
+	sb.content_margin_bottom = 7
+	return sb
 
 
 func _on_retry() -> void:

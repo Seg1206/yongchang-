@@ -5,11 +5,34 @@ class_name MinigameUI
 ##
 ## 存在的理由：项目默认字体是 Open Sans，**不含中文字形**，
 ## 直接给 Label 设中文会显示成方块/空白。这里统一用 SystemFont 兜底。
+##
+## 同时这里存放「书房风格」的色板：小游戏要和 3D 书房看起来是同一个世界
+## （米黄古籍纸 + 墨绿卡片 + 朱砂 + 青瓷），取值全部来自 fairy_game.gd 与书房实景截图。
+
+# ---------------------------------------------------------------- 书房色板
+
+const PAPER := Color("#efe3b8")        ## 古籍纸面
+const PAPER_WARM := Color("#f4e9c4")   ## 纸的受光面
+const PAPER_DEEP := Color("#e2d1a0")   ## 纸的暗部
+const PAPER_EDGE := Color("#cdb781")   ## 折边 / 压痕
+const INK := Color("#2b2a22")          ## 正文墨色
+const INK_SOFT := Color("#5c5442")     ## 淡墨、次要文字
+const INK_FAINT := Color("#8a7d5f")    ## 更淡的说明字
+const DEEP_GREEN := Color("#172b29")   ## 书房 HUD 卡片底色（fairy_game.gd 里就是这个值）
+const CREAM := Color("#f5ebd9")        ## 卡片上的米白字
+const SAND := Color("#dcc896")         ## 提示米黄
+const CINNABAR := Color("#a8412f")     ## 朱砂，印章红
+const JADE := Color("#6e9e92")         ## 青瓷绿
+const GOLD := Color("#c89a4a")         ## 描金
+const WOOD_DARK := Color("#6b2926")    ## 暗红木
+
+# ---------------------------------------------------------------- 字体
 
 static var _font: Font = null
+static var _serif: Font = null
 
 
-## 中文可用的字体（按优先级尝试，取系统里第一个存在的）
+## 黑体系：正文、按钮
 static func font() -> Font:
 	if _font == null:
 		var f := SystemFont.new()
@@ -23,6 +46,34 @@ static func font() -> Font:
 		_font = f
 	return _font
 
+
+## 衬线系：标题、牌面文字，更接近古籍刻本的笔意
+static func serif_font() -> Font:
+	if _serif == null:
+		var f := SystemFont.new()
+		f.font_names = PackedStringArray([
+			"KaiTi",
+			"STKaiti",
+			"SimSun",
+			"Songti SC",
+			"Noto Serif CJK SC",
+			"Microsoft YaHei",
+			"Serif",
+		])
+		_serif = f
+	return _serif
+
+
+## 递归把所有 Label / Button 的字体换掉（节点树里新加进来的也能覆盖到）
+static func apply_font_to_tree(root: Node, f: Font = null) -> void:
+	var use := f if f != null else font()
+	if root is Label or root is Button or root is RichTextLabel:
+		(root as Control).add_theme_font_override("font", use)
+	for child in root.get_children():
+		apply_font_to_tree(child, use)
+
+
+# ---------------------------------------------------------------- 控件工厂
 
 static func make_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -40,6 +91,88 @@ static func make_button(text: String, font_size: int = 18) -> Button:
 	button.add_theme_font_override("font", font())
 	button.add_theme_font_size_override("font_size", font_size)
 	return button
+
+
+## 纸面按钮：米白纸 + 墨线边，按下像盖了个印
+static func make_paper_button(text: String, font_size: int = 18, accent: Color = INK) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_override("font", font())
+	button.add_theme_font_size_override("font_size", font_size)
+	var line := Color("#8a6b3e")
+	button.add_theme_stylebox_override("normal", _paper_box(PAPER_WARM, line, 0.0))
+	button.add_theme_stylebox_override("hover", _paper_box(PAPER_WARM.lightened(0.30), GOLD, 0.0))
+	button.add_theme_stylebox_override("pressed", _paper_box(PAPER_DEEP, CINNABAR, 0.0))
+	button.add_theme_stylebox_override("disabled", _paper_box(PAPER_DEEP, INK_FAINT, 0.0))
+	button.add_theme_color_override("font_color", accent)
+	button.add_theme_color_override("font_hover_color", accent)
+	button.add_theme_color_override("font_pressed_color", accent)
+	button.add_theme_color_override("font_disabled_color", INK_FAINT)
+	button.custom_minimum_size = Vector2(140, 42)
+	return button
+
+
+## 墨绿实心按钮：用于主操作（离开、确认），和书房 HUD 同色
+static func make_ink_button(text: String, font_size: int = 18, accent: Color = SAND) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_override("font", font())
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_stylebox_override("normal", _paper_box(DEEP_GREEN, accent, 0.0))
+	button.add_theme_stylebox_override("hover", _paper_box(DEEP_GREEN.lightened(0.14), accent, 0.0))
+	button.add_theme_stylebox_override("pressed", _paper_box(DEEP_GREEN.darkened(0.2), accent, 0.0))
+	button.add_theme_color_override("font_color", CREAM)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", CREAM)
+	button.custom_minimum_size = Vector2(140, 42)
+	return button
+
+
+static func _paper_box(bg: Color, border: Color, radius: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(int(radius))
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 7
+	sb.content_margin_bottom = 7
+	return sb
+
+
+## 墨绿卡片（标签容器）：和书房底部信息卡一个色
+static func make_ink_panel(border: Color = SAND) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(DEEP_GREEN.r, DEEP_GREEN.g, DEEP_GREEN.b, 0.90)
+	sb.border_color = Color(border.r, border.g, border.b, 0.55)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", sb)
+	return panel
+
+
+## 纸面卡片（浅底 + 墨线）：放统计、预览这类内容
+static func make_sheet_panel(bg: Color = PAPER_WARM, border: Color = Color("#8a6b3e")) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(bg.r, bg.g, bg.b, 0.92)
+	sb.border_color = Color(border.r, border.g, border.b, 0.75)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", sb)
+	return panel
 
 
 ## 给颜色调透明度，省得到处写 Color(c.r, c.g, c.b, a)

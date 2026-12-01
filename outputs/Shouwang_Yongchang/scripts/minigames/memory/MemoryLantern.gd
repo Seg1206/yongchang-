@@ -17,8 +17,8 @@ const PAIR_COUNT := 8
 const CARD_COUNT := ROWS * COLS
 
 ## 卡面尺寸与间距（整体 318 × 398，适配 1080 × 608 的项目窗口）
-const CARD_SIZE := Vector2(72.0, 92.0)
-const CARD_GAP := 10
+const CARD_SIZE := Vector2(68.0, 86.0)
+const CARD_GAP := 9
 
 ## 不匹配时翻回的停留时间
 const FLIP_BACK_DELAY := 0.75
@@ -27,18 +27,19 @@ const WIN_DELAY := 0.45
 ## 单张卡翻转动画时长
 const FLIP_TIME := 0.14
 
-## 八种记忆物件（配八种色，图案本身也是矢量的，不依赖字体认牌）
+## 八种记忆物件（配八种墨彩，图案本身也是矢量的，不依赖字体认牌）
 ## 注意：卡背画的是灯笼，所以图案里不再放灯笼，避免正面与背面混淆
+## 色值按「在米黄纸面上画」来定，所以是中深色的矿物颜料，不是荧光色
 const SYMBOLS := ["桃花", "书签", "玉佩", "古书", "竹简", "折扇", "茶盏", "铜钱"]
 const TINTS := [
-	Color(0.94, 0.62, 0.68),
-	Color(0.86, 0.70, 0.40),
-	Color(0.50, 0.80, 0.66),
-	Color(0.72, 0.56, 0.40),
-	Color(0.62, 0.80, 0.46),
-	Color(0.52, 0.76, 0.82),
-	Color(0.80, 0.74, 0.52),
-	Color(0.74, 0.68, 0.40),
+	Color("#c2596b"),
+	Color("#a87332"),
+	Color("#3f7d68"),
+	Color("#7a5230"),
+	Color("#6b8a3a"),
+	Color("#4a6f8a"),
+	Color("#9a8540"),
+	Color("#b08a2e"),
 ]
 
 ## 牌堆：每个格子存图案编号
@@ -238,7 +239,7 @@ func _check_win() -> void:
 	_ever_won = true
 	set_process(false)
 	_update_hud()
-	_show_status("八段旧事都记起来了", SharedUI.COLOR_GOLD)
+	_show_status("八段旧事都记起来了", MinigameUI.CINNABAR)
 	_play("win")
 	var epoch := _epoch
 	await get_tree().create_timer(WIN_DELAY).timeout
@@ -305,7 +306,11 @@ func mistakes() -> int:
 # ---------------------------------------------------------------- 界面
 
 func _build_ui() -> void:
-	SharedUI.add_full_background(self)
+	# 摊开的书页：和 3D 书房里那本古籍同一套纸墨
+	var paper := PaperBackground.new()
+	paper.style = PaperBackground.Style.BOOK
+	paper.column_gap = 100.0
+	add_child(paper)
 
 	_font = MinigameUI.font()
 
@@ -315,17 +320,13 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
+	column.add_theme_constant_override("separation", 6)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_child(column)
 
-	var title := SharedUI.make_title("灯下旧事")
-	_apply_font(title, 26)
+	var title := _make_label("灯下旧事", 24, MinigameUI.INK)
+	title.add_theme_font_override("font", MinigameUI.serif_font())
 	column.add_child(title)
-
-	var subtitle := _make_label("点开两张相同的记忆物件", SharedUI.FONT_SMALL, SharedUI.COLOR_INK)
-	subtitle.modulate = Color(1, 1, 1, 0.62)
-	column.add_child(subtitle)
 
 	column.add_child(_build_hud())
 
@@ -345,7 +346,7 @@ func _build_ui() -> void:
 		grid.add_child(view)
 		_views.append(view)
 
-	status_label = _make_label(" ", SharedUI.FONT_SMALL, SharedUI.COLOR_INK)
+	status_label = _make_label(" ", SharedUI.FONT_SMALL, MinigameUI.INK_FAINT)
 	column.add_child(status_label)
 	_reset_status()
 
@@ -362,8 +363,7 @@ func _build_ui() -> void:
 
 
 func _build_hud() -> Control:
-	var panel := PanelContainer.new()
-	SharedUI.style_panel(panel)
+	var panel := MinigameUI.make_ink_panel()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 26)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -376,7 +376,7 @@ func _build_hud() -> Control:
 
 
 func _make_stat(parent: Node, text: String) -> Label:
-	var label := _make_label("%s 0" % text, SharedUI.FONT_BODY, SharedUI.COLOR_INK)
+	var label := _make_label("%s 0" % text, SharedUI.FONT_BODY, MinigameUI.CREAM)
 	label.custom_minimum_size = Vector2(96, 0)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(label)
@@ -388,17 +388,11 @@ func _build_buttons() -> Control:
 	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 
-	var restart := Button.new()
-	restart.text = "重新开始"
-	SharedUI.style_button(restart)
-	_apply_font(restart, SharedUI.FONT_BODY)
+	var restart := MinigameUI.make_paper_button("重新开始", SharedUI.FONT_BODY)
 	restart.pressed.connect(start_game)
 	row.add_child(restart)
 
-	var leave := Button.new()
-	leave.text = "离开"
-	SharedUI.style_button(leave)
-	_apply_font(leave, SharedUI.FONT_BODY)
+	var leave := MinigameUI.make_paper_button("离开", SharedUI.FONT_BODY, MinigameUI.CINNABAR)
 	leave.pressed.connect(exit_game)
 	row.add_child(leave)
 
@@ -448,9 +442,8 @@ func _show_status(text: String, color: Color) -> void:
 func _reset_status() -> void:
 	if status_label == null:
 		return
-	var ink := SharedUI.COLOR_INK
-	status_label.text = "按 R 重来 · 按 Esc 离开"
-	status_label.add_theme_color_override("font_color", Color(ink.r, ink.g, ink.b, 0.42))
+	status_label.text = "点开两张相同的物件 · R 重来 · Esc 离开"
+	status_label.add_theme_color_override("font_color", MinigameUI.INK_FAINT)
 
 
 func _refresh_views() -> void:
@@ -518,19 +511,20 @@ class CardView extends Control:
 			Vector2(full.size.x * sx, full.size.y)
 		)
 
+		# 纸牌：背面是压深一档的纸，正面是本白纸，翻开的瞬间有明显提亮
 		var bg: Color
 		var border: Color
 		if done:
-			bg = SharedUI.COLOR_TILE_BASE.darkened(0.06).lerp(tint, 0.22)
-			border = SharedUI.COLOR_GREEN
+			bg = MinigameUI.PAPER_WARM.lightened(0.35).lerp(tint, 0.14)
+			border = MinigameUI.JADE
 		elif up:
-			bg = SharedUI.COLOR_TILE_BASE.darkened(0.10).lerp(tint, 0.12)
-			border = SharedUI.COLOR_GOLD
+			bg = MinigameUI.PAPER_WARM.lightened(0.40)
+			border = tint.darkened(0.05)
 		else:
-			bg = SharedUI.COLOR_TILE_BASE.darkened(0.18)
-			border = SharedUI.COLOR_GOLD if hovered else SharedUI.COLOR_GOLD.darkened(0.35)
+			bg = MinigameUI.PAPER_DEEP.darkened(0.10)
+			border = MinigameUI.GOLD if hovered else Color("#8a6b3e")
 		if hovered and not up:
-			bg = bg.lightened(0.10)
+			bg = bg.lightened(0.12)
 
 		_draw_card_base(rect, bg, border)
 
@@ -546,70 +540,85 @@ class CardView extends Control:
 
 
 	func _draw_card_base(rect: Rect2, bg: Color, border: Color) -> void:
+		# 一层很淡的投影，让纸牌从纸面上「浮」起来
+		var shadow := StyleBoxFlat.new()
+		shadow.bg_color = Color(0.30, 0.22, 0.10, 0.13)
+		shadow.set_corner_radius_all(4)
+		draw_style_box(shadow, Rect2(rect.position + Vector2(1.5, 2.5), rect.size))
+
 		var box := StyleBoxFlat.new()
 		box.bg_color = bg
 		box.border_color = border
 		box.set_border_width_all(2)
-		box.set_corner_radius_all(7)
+		box.set_corner_radius_all(3)
 		draw_style_box(box, rect)
 
-		# 内框：一层暗金细线，做出木牌/纸牌的包边感
+		# 内框：一圈墨线，像纸牌压出来的边
 		var inner := rect.grow(-5.0)
 		if inner.size.x > 6.0 and inner.size.y > 6.0:
 			var line := StyleBoxFlat.new()
 			line.draw_center = false
-			line.border_color = border.darkened(0.25) if not done else border
+			line.border_color = Color(border.r, border.g, border.b, 0.55)
 			line.set_border_width_all(1)
-			line.set_corner_radius_all(5)
+			line.set_corner_radius_all(2)
 			draw_style_box(line, inner)
 
 
-	## 背面：一盏小灯笼的剪影
+	## 背面：一盏小灯笼的墨线剪影
 	func _draw_back(rect: Rect2, center: Vector2) -> void:
-		var gold := SharedUI.COLOR_GOLD
-		var body_w := rect.size.x * 0.34
-		var body_h := rect.size.y * 0.30
-		var body := Rect2(center - Vector2(body_w, body_h) * 0.5, Vector2(body_w, body_h))
+		var ink := MinigameUI.INK_SOFT
+		var w := rect.size.x * 0.30
+		var h := rect.size.y * 0.34
+		var body := Rect2(center - Vector2(w, h) * 0.5, Vector2(w, h))
 
 		# 提绳
-		draw_line(Vector2(center.x, rect.position.y + 8.0), Vector2(center.x, body.position.y), gold.darkened(0.15), 1.5)
+		draw_line(Vector2(center.x, rect.position.y + 7.0), Vector2(center.x, body.position.y - 2.0), ink, 1.2)
+
 		# 灯身
 		var box := StyleBoxFlat.new()
-		box.bg_color = Color(gold.r, gold.g, gold.b, 0.16)
-		box.border_color = Color(gold.r, gold.g, gold.b, 0.55)
+		box.bg_color = Color(ink.r, ink.g, ink.b, 0.07)
+		box.border_color = Color(ink.r, ink.g, ink.b, 0.72)
 		box.set_border_width_all(1)
-		box.set_corner_radius_all(int(body_h * 0.45))
+		box.set_corner_radius_all(int(w * 0.40))
 		draw_style_box(box, body)
+
+		# 三道骨架线，一眼就认出是灯笼
+		for t: float in [0.26, 0.5, 0.74]:
+			var x: float = body.position.x + body.size.x * t
+			draw_line(Vector2(x, body.position.y + 2.5), Vector2(x, body.end.y - 2.5), Color(ink.r, ink.g, ink.b, 0.34), 1.0)
+
 		# 上下灯盖
-		draw_rect(Rect2(body.position.x - 3.0, body.position.y - 3.0, body.size.x + 6.0, 3.0), gold.darkened(0.1), true)
-		draw_rect(Rect2(body.position.x - 3.0, body.end.y, body.size.x + 6.0, 3.0), gold.darkened(0.1), true)
-		# 灯芯
-		draw_circle(center, body_h * 0.16, Color(gold.r, gold.g, gold.b, 0.45))
+		draw_rect(Rect2(body.position.x - 2.5, body.position.y - 3.5, body.size.x + 5.0, 2.5), Color(ink.r, ink.g, ink.b, 0.80), true)
+		draw_rect(Rect2(body.position.x - 2.5, body.end.y + 1.0, body.size.x + 5.0, 2.5), Color(ink.r, ink.g, ink.b, 0.80), true)
+
+		# 灯芯：一点朱砂，整张牌唯一的暖色
+		draw_circle(center, w * 0.14, MinigameUI.with_alpha(MinigameUI.CINNABAR, 0.45))
+
 		# 流苏
-		draw_line(Vector2(center.x, body.end.y + 3.0), Vector2(center.x, body.end.y + 11.0), gold.darkened(0.15), 1.5)
+		draw_line(Vector2(center.x, body.end.y + 3.5), Vector2(center.x, body.end.y + 12.0), ink, 1.2)
 
 
-	## 正面：色环 + 矢量图案 + 名称
+	## 正面：淡彩圆 + 墨彩图案 + 名称
 	func _draw_front(rect: Rect2, tint: Color, center: Vector2, sx: float) -> void:
-		var bg := SharedUI.COLOR_TILE_BASE.darkened(0.10).lerp(tint, 0.12)
+		var bg := MinigameUI.PAPER_WARM.lightened(0.40)
 		if done:
-			bg = SharedUI.COLOR_TILE_BASE.darkened(0.06).lerp(tint, 0.22)
+			bg = MinigameUI.PAPER_WARM.lightened(0.35).lerp(tint, 0.14)
 		var icon_center := center + Vector2(0, -rect.size.y * 0.08)
-		var radius := rect.size.x * 0.28
-		draw_circle(icon_center, radius, Color(tint.r, tint.g, tint.b, 0.16))
-		MemoryLantern.draw_symbol(self, symbol, icon_center, radius * 0.82, tint.lightened(0.28), bg)
+		var radius := rect.size.x * 0.34
+		draw_circle(icon_center, radius, Color(tint.r, tint.g, tint.b, 0.13))
+		MemoryLantern.draw_symbol(self, symbol, icon_center, radius * 0.92, tint, bg)
 
 		if font != null and sx > 0.75:
 			var text: String = MemoryLantern.SYMBOLS[symbol % MemoryLantern.SYMBOLS.size()]
 			var width := rect.size.x
 			draw_string(
 				font,
-				Vector2(rect.position.x, rect.end.y - 11.0),
+				Vector2(rect.position.x, rect.end.y - 12.0),
 				text,
 				HORIZONTAL_ALIGNMENT_CENTER,
 				width,
 				13,
-				SharedUI.COLOR_INK
+				MinigameUI.INK
 			)
 
 
@@ -617,7 +626,7 @@ class CardView extends Control:
 
 ## 把八种记忆物件画成图形，不依赖字体也能认牌
 ## void_color 用于"挖空"（玉佩中心、铜钱方孔），穿成卡面底色
-static func draw_symbol(canvas: CanvasItem, symbol: int, center: Vector2, radius: float, color: Color, void_color: Color = SharedUI.COLOR_TILE_BASE) -> void:
+static func draw_symbol(canvas: CanvasItem, symbol: int, center: Vector2, radius: float, color: Color, void_color: Color = MinigameUI.PAPER_WARM) -> void:
 	match symbol % 8:
 		0:
 			_draw_peach(canvas, center, radius, color)
@@ -643,7 +652,7 @@ static func _draw_peach(canvas: CanvasItem, center: Vector2, r: float, color: Co
 		var angle := -PI * 0.5 + TAU * float(i) / 5.0
 		var petal := center + Vector2(cos(angle), sin(angle)) * r * 0.52
 		canvas.draw_circle(petal, r * 0.42, Color(color.r, color.g, color.b, 0.85))
-	canvas.draw_circle(center, r * 0.20, SharedUI.COLOR_GOLD)
+	canvas.draw_circle(center, r * 0.20, MinigameUI.GOLD)
 
 
 ## 书签：长方形 + 底部 V 形缺口
