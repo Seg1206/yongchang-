@@ -135,6 +135,7 @@ var overlay: Control
 
 ## 音效与结算面板（共用组件）
 var sfx: MinigameSfx
+var bgm: MinigameBgm
 var result_panel: MinigameResultPanel
 
 ## 本局用时（秒）
@@ -203,17 +204,23 @@ func start_game() -> void:
 		overlay.visible = false
 	if ui_root != null:
 		ui_root.visible = true
+	if bgm != null:
+		bgm.open("fort")
 	_redraw()
 
 
 ## 供管理器暂停 / 恢复
 func pause_game() -> void:
 	running = false
+	if bgm != null:
+		bgm.duck(true)
 
 
 func resume_game() -> void:
 	if not game_over and not cleared and not _clearing and _victory_t < 0.0:
 		running = true
+		if bgm != null:
+			bgm.duck(false)
 
 
 # ================================================================ 主循环
@@ -588,6 +595,8 @@ func _end_game(success: bool) -> void:
 			status_label.text = "方砖堆到顶了 · 消行 %d · 得分 %d" % [lines, score]
 
 	_play("win" if success else "lose")
+	if bgm != null:
+		bgm.duck(true)
 	_redraw()
 
 	if success:
@@ -648,6 +657,8 @@ func _on_result_retry() -> void:
 func _on_result_exit() -> void:
 	running = false
 	_clearing = false
+	if bgm != null:
+		bgm.close()
 	if result_panel != null:
 		result_panel.dismiss()
 	if _ever_won:
@@ -661,12 +672,20 @@ func _request_exit() -> void:
 		_on_result_exit()
 		return
 	running = false
+	if bgm != null:
+		bgm.close()
 	if result_panel != null:
 		result_panel.dismiss()
 	if _ever_won:
 		game_finished.emit(GAME_ID, true)
 	else:
 		game_exited.emit(GAME_ID)
+
+
+## 被管理器 queue_free 时兜底，别让曲子留在管理器上继续响
+func _exit_tree() -> void:
+	if bgm != null and not bgm.is_closing():
+		bgm.close()
 
 
 func _play(sound: String, extra_db: float = 0.0) -> void:
@@ -776,9 +795,11 @@ func _build_ui() -> void:
 	status_label.custom_minimum_size = Vector2(252, 16)
 	help_col.add_child(status_label)
 
-	# 音效、结算面板、通关演出
+	# 音效、背景乐、结算面板、通关演出
 	sfx = MinigameSfx.new()
 	add_child(sfx)
+
+	bgm = MinigameBgm.attach(self)
 
 	result_panel = MinigameResultPanel.new()
 	result_panel.retry_pressed.connect(_on_result_retry)

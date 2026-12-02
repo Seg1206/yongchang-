@@ -78,6 +78,7 @@ var _font: Font
 
 ## 音效与结算面板（共用组件）
 var sfx: MinigameSfx
+var bgm: MinigameBgm
 var result_panel: MinigameResultPanel
 ## 本次会话是否通关过：重开后仍保留，避免手滑重玩把进度弄丢
 var _ever_won := false
@@ -148,16 +149,22 @@ func start_game() -> void:
 	_reset_status()
 	_deal_animation()
 	set_process(true)
+	if bgm != null:
+		bgm.open("memory")
 
 
 func pause_game() -> void:
 	paused = true
 	set_process(false)
+	if bgm != null:
+		bgm.duck(true)
 
 
 func resume_game() -> void:
 	paused = false
 	set_process(game_active and not completed)
+	if bgm != null:
+		bgm.duck(false)
 
 
 func exit_game() -> void:
@@ -167,6 +174,8 @@ func exit_game() -> void:
 	game_active = false
 	_epoch += 1
 	set_process(false)
+	if bgm != null:
+		bgm.close()
 	if result_panel != null:
 		result_panel.dismiss()
 	# 本次会话赢过就直接按通关上报，否则算放弃
@@ -174,6 +183,12 @@ func exit_game() -> void:
 		emit_signal("game_finished", GAME_ID, true)
 	else:
 		emit_signal("game_exited", GAME_ID)
+
+
+## 被管理器 queue_free 时兜底，别让曲子留在管理器上继续响
+func _exit_tree() -> void:
+	if bgm != null and not bgm.is_closing():
+		bgm.close()
 
 
 func _process(delta: float) -> void:
@@ -309,6 +324,8 @@ func _check_win() -> void:
 ## 通关演出：背景暗下，卡牌依次点亮，光点向中间汇聚，最后浮出题句
 func _start_victory() -> void:
 	_victory_t = 0.0
+	if bgm != null:
+		bgm.duck(true)
 	if dim != null:
 		dim.visible = true
 		dim.progress = 0.0
@@ -394,6 +411,8 @@ func _on_result_exit() -> void:
 	game_active = false
 	_epoch += 1
 	set_process(false)
+	if bgm != null:
+		bgm.close()
 	if result_panel != null:
 		result_panel.dismiss()
 	if _ever_won:
@@ -508,9 +527,11 @@ func _build_ui() -> void:
 	vtext.visible = false
 	add_child(vtext)
 
-	# 音效与结算面板：最后添加，保证面板盖在所有内容之上
+	# 音效、背景乐与结算面板：最后添加，保证面板盖在所有内容之上
 	sfx = MinigameSfx.new()
 	add_child(sfx)
+
+	bgm = MinigameBgm.attach(self)
 
 	result_panel = MinigameResultPanel.new()
 	result_panel.retry_pressed.connect(_on_result_retry)
