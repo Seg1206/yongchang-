@@ -484,6 +484,8 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("h_separation", CARD_GAP)
 	grid.add_theme_constant_override("v_separation", CARD_GAP)
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	# 竖向也居中不撑满，否则行距会被容器拉伸得一行比一行宽
+	grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	column.add_child(grid)
 
 	_views.clear()
@@ -495,7 +497,7 @@ func _build_ui() -> void:
 		grid.add_child(view)
 		_views.append(view)
 
-	hint_label = _make_label(" ", AncientTheme.F_HINT, AncientTheme.TEXT_DIM)
+	hint_label = _make_label(" ", AncientTheme.F_HINT + 1, AncientTheme.TEXT_SOFT)
 	hint_label.custom_minimum_size = Vector2(0, 15)
 	status_label = hint_label
 	column.add_child(hint_label)
