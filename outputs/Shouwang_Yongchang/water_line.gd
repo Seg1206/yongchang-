@@ -9,7 +9,8 @@ func _process(dt):
 		queue_redraw()
 func _draw():
 	if slots.size()!=2:return
-	draw_rect(Rect2(0,0,330,168),Color("#192e2bdd"))
+	draw_rect(Rect2(0,0,330,168),Color("#493026ee"))
+	draw_rect(Rect2(0,0,330,168),Color("#e7bd81"),false,2)
 	var pts:=PackedVector2Array()
 	for i in 4:
 		var h:int=[4,slots[0],slots[1],1][i]
@@ -28,3 +29,4 @@ func _draw():
 	if trial>=0:
 		var j:=mini(int(t),2)
 		draw_circle(pts[j].lerp(pts[j+1],t-j)-Vector2(0,5),5,Color("#a7e9e0"))
+
