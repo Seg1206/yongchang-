@@ -47,6 +47,14 @@ var compact := false:
 		compact = value
 		queue_redraw()
 
+## 单行模式：标签与数值排在同一行。
+## 上下两行需要「12px 标签 + 18px 数值」约 30px，横向数据条压到 38px 时
+## 两者字身会相撞，所以矮条子改用同一基线排一行。
+var inline := false:
+	set(value):
+		inline = value
+		queue_redraw()
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -74,6 +82,9 @@ func _draw() -> void:
 	if size.x < 20.0:
 		return
 	var f := AncientTheme.body_font()
+	if inline:
+		_draw_inline(f)
+		return
 	# 有进度条时整体上收，给条子腾出底部空间
 	var label_ratio := 0.26 if show_bar else 0.34
 	var num_ratio := 0.58 if show_bar else 0.76
@@ -99,6 +110,23 @@ func _draw() -> void:
 	if show_bar:
 		_draw_bar(Rect2(Vector2(x, size.y - 10.5), Vector2(maxf(10.0, size.x - x - 26.0), 7.0)))
 		_draw_wall_icon(Vector2(size.x - 13.0, size.y - 9.0), 10.0)
+
+
+## 单行：浅色小字标签，暖金数值紧跟其后，共用一条基线
+func _draw_inline(f: Font) -> void:
+	var base_y := size.y * 0.5 + AncientTheme.F_BODY * 0.42
+	var x := 4.0
+	draw_string(f, Vector2(x, base_y), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+		AncientTheme.F_BODY, AncientTheme.TEXT_SOFT)
+	var lw := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, AncientTheme.F_BODY).x
+
+	var num_col := AncientTheme.LAMP.lerp(Color(1, 0.98, 0.92), _flash * 0.55)
+	var nx := x + lw + 7.0
+	# 数值底下一层极淡的光，避免压在深色上发灰
+	draw_string(f, Vector2(nx + 0.6, base_y + 0.8), value, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+		AncientTheme.F_VALUE, AncientTheme.alpha(AncientTheme.LAMP, 0.10 + _flash * 0.18))
+	draw_string(f, Vector2(nx, base_y + 0.2), value, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+		AncientTheme.F_VALUE, num_col)
 
 
 func _draw_bar(rect: Rect2) -> void:

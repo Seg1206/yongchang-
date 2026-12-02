@@ -1068,11 +1068,21 @@ func _draw_next(canvas: CanvasItem) -> void:
 	if next_type <= 0:
 		return
 	var cells: Array = PIECES[PIECE_ORDER[next_type - 1]]["cells"]
-	var box: int = int(PIECES[PIECE_ORDER[next_type - 1]]["box"])
 	var color: Color = PIECE_COLORS[next_type - 1]
 
-	var offset_x: float = (PREVIEW_BOX - box) * 0.5 * PREVIEW_CELL
-	var offset_y: float = (PREVIEW_BOX - box) * 0.5 * PREVIEW_CELL
+	# 按方块实际占用的包围盒居中，而不是按矢量矩形的边长；
+	# 否则 T / L / S 这类贴边的方块会整体偏左偏上
+	var min_c := 99
+	var max_c := -1
+	var min_r := 99
+	var max_r := -1
+	for cell in cells:
+		min_c = mini(min_c, cell.x)
+		max_c = maxi(max_c, cell.x)
+		min_r = mini(min_r, cell.y)
+		max_r = maxi(max_r, cell.y)
+	var offset_x: float = (PREVIEW_BOX - float(max_c - min_c + 1)) * 0.5 * PREVIEW_CELL - min_c * PREVIEW_CELL
+	var offset_y: float = (PREVIEW_BOX - float(max_r - min_r + 1)) * 0.5 * PREVIEW_CELL - min_r * PREVIEW_CELL
 
 	# 轻微呼吸：整块上下浮动 0.8px，不妨碍辨认形状
 	var breathe := sin(_flow * TAU) * 0.8
@@ -1224,15 +1234,16 @@ class VictoryOverlay extends Control:
 			# 垛口：墙砌到顶后再长出来
 			if rise > 0.82:
 				var m := clampf((rise - 0.82) / 0.18, 0.0, 1.0)
-				var merlon := 18.0
+				# 垛口要宽、缝要开，太密会像一排窗格而不是城垛
+				var merlon := 22.0
 				var mx := base.x - wall_w * 0.5
-				while mx < base.x + wall_w * 0.5 - 3.0:
+				while mx < base.x + wall_w * 0.5 - 4.0:
 					var mw := minf(merlon, base.x + wall_w * 0.5 - mx)
-					var mr := Rect2(mx + 1.0, top_y - 10.0 * m + 1.0, mw - 2.0, 10.0 * m - 1.0)
-					if mr.size.y > 1.5:
+					var mr := Rect2(mx, top_y - 11.0 * m, mw, 11.0 * m)
+					if mr.size.y > 1.5 and mr.size.x > 3.0:
 						draw_rect(mr, Color(1.0, 0.78, 0.50, 0.055 * m), true)
-						draw_rect(mr, Color(gold.r, gold.g, gold.b, 0.30 * m), false, 1.0)
-					mx += merlon + 7.0
+						draw_rect(mr, Color(gold.r, gold.g, gold.b, 0.32 * m), false, 1.0)
+					mx += merlon + 11.0
 
 			# 墙顶金线 + 贴地的地平线，把墙"放"在地上而不是浮着
 			draw_line(Vector2(base.x - wall_w * 0.5, top_y), Vector2(base.x + wall_w * 0.5, top_y),

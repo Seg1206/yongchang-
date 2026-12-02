@@ -479,6 +479,12 @@ func _build_ui() -> void:
 
 	column.add_child(_build_hud())
 
+	# 数据条与牌阵之间留一道呼吸，否则牌沿会顶在条子的下边框上
+	var hud_gap := Control.new()
+	hud_gap.custom_minimum_size = Vector2(0, 7)
+	hud_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(hud_gap)
+
 	grid = GridContainer.new()
 	grid.columns = COLS
 	grid.add_theme_constant_override("h_separation", CARD_GAP)
@@ -546,7 +552,7 @@ func _build_hud() -> Control:
 	panel.cut = 7.0
 	panel.header_h = 0.0
 	panel.pad = Vector4(10.0, 6.0, 10.0, 6.0)
-	panel.custom_minimum_size = Vector2(HUD_WIDTH, 52)
+	panel.custom_minimum_size = Vector2(HUD_WIDTH, 38)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
 	var row := HBoxContainer.new()
@@ -566,7 +572,9 @@ func _make_stat(parent: Node, text: String, kind: StatDisplay.Kind) -> StatDispl
 	stat.kind = kind
 	stat.compact = true
 	stat.show_bar = false
-	stat.custom_minimum_size = Vector2((HUD_WIDTH - 26.0) / 3.0, 38)
+	# 条子只有 38px 高，上下两行会撞，改单行「标签 数值」
+	stat.inline = true
+	stat.custom_minimum_size = Vector2((HUD_WIDTH - 26.0) / 3.0, 26)
 	stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(stat)
 	return stat
@@ -1005,12 +1013,12 @@ class CardView extends Control:
 			var text: String = MemoryLantern.SYMBOLS[symbol % MemoryLantern.SYMBOLS.size()]
 			draw_string(
 				font,
-				Vector2(rect.position.x, rect.end.y - 6.0),
+				Vector2(rect.position.x, rect.end.y - 8.0),
 				text,
 				HORIZONTAL_ALIGNMENT_CENTER,
 				rect.size.x,
 				12,
-				AncientTheme.alpha(AncientTheme.INK_BROWN, 0.95)
+				AncientTheme.INK_BROWN
 			)
 
 		# 配对成功：卡在发光，边上一圈金
