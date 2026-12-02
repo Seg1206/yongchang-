@@ -97,17 +97,21 @@ func _draw() -> void:
 	draw_string(f, Vector2(x, num_y), value, HORIZONTAL_ALIGNMENT_LEFT, -1.0, num_size, num_col)
 
 	if show_bar:
-		_draw_bar(Rect2(Vector2(x, size.y - 9.0), Vector2(maxf(10.0, size.x - x - 26.0), 5.0)))
-		_draw_wall_icon(Vector2(size.x - 14.0, size.y - 8.0), 9.0)
+		_draw_bar(Rect2(Vector2(x, size.y - 10.5), Vector2(maxf(10.0, size.x - x - 26.0), 7.0)))
+		_draw_wall_icon(Vector2(size.x - 13.0, size.y - 9.0), 10.0)
 
 
 func _draw_bar(rect: Rect2) -> void:
 	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.09, 0.08, 0.14, 0.85)
-	track.border_color = AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.38)
+	track.bg_color = Color(0.23, 0.185, 0.28, 0.92)
+	track.border_color = AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.44)
 	track.set_border_width_all(1)
 	track.set_corner_radius_all(3)
 	draw_style_box(track, rect)
+
+	# 槽内壁压一道暗边，0 进度时也看得出是个"槽"
+	draw_rect(Rect2(rect.position + Vector2(1.0, 1.0), rect.size - Vector2(2.0, 2.0)),
+		Color(0.03, 0.025, 0.05, 0.35), true)
 
 	if bar_ratio <= 0.001:
 		return
@@ -121,24 +125,22 @@ func _draw_bar(rect: Rect2) -> void:
 	draw_line(fill_rect.position + Vector2(1.0, 0.5), Vector2(fill_rect.end.x - 1.0, fill_rect.position.y + 0.5), Color(1, 1, 1, 0.35), 1.0)
 
 
-## 城墙图标：两座垛口压在墙头上
+## 城墙图标：三座垛口压在墙头上，小尺寸下才认得出是"墙"而不是字母
 func _draw_wall_icon(center: Vector2, r: float) -> void:
-	var col := AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.75)
-	var w := r * 1.6
-	var h := r * 1.1
-	var base := Rect2(center + Vector2(-w * 0.5, -h * 0.1), Vector2(w, h * 0.8))
-	draw_rect(base, AncientTheme.alpha(col, 0.55), true)
+	var col := AncientTheme.alpha(AncientTheme.CHAMPAGNE, 0.85)
+	var w := r * 1.5
+	var body_h := r * 0.62
+	var base := Rect2(center + Vector2(-w * 0.5, r * 0.34), Vector2(w, body_h))
+	draw_rect(base, AncientTheme.alpha(col, 0.5), true)
 	draw_rect(base, col, false, 1.0)
-	var merlon_w := w / 3.0
+	# 三座垛口等分，垛口间的缺口留出来
+	var gap := w * 0.10
+	var merlon_w := (w - gap * 2.0) / 3.0
 	for i in range(3):
-		if i == 1:
-			continue
-		var mr := Rect2(base.position + Vector2(float(i) * merlon_w, -h * 0.42), Vector2(merlon_w, h * 0.34))
-		draw_rect(mr, AncientTheme.alpha(col, 0.55), true)
+		var mr := Rect2(base.position + Vector2(float(i) * (merlon_w + gap), -body_h * 0.62),
+			Vector2(merlon_w, body_h * 0.62))
+		draw_rect(mr, AncientTheme.alpha(col, 0.5), true)
 		draw_rect(mr, col, false, 1.0)
-	# 门洞
-	var door := Rect2(base.position + Vector2(w * 0.5 - w * 0.13, base.size.y * 0.42), Vector2(w * 0.26, base.size.y * 0.58))
-	draw_rect(door, AncientTheme.alpha(AncientTheme.DUSK_DEEP, 0.9), true)
 
 
 func _draw_icon(center: Vector2, r: float) -> void:

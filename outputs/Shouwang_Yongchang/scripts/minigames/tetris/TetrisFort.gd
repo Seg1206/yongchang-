@@ -967,8 +967,12 @@ func _draw_brick(canvas: CanvasItem, col: int, row: int, color: Color, shake: Ve
 	# 右下投影：砖块之间的缝，让每块独立
 	canvas.draw_rect(Rect2(rect.position + Vector2(1.6, 1.8), rect.size), Color(0.05, 0.04, 0.08, 0.55 * fade), true)
 
+	# 每块砖的明度按位置微抖一下，整片堆起来才不会像塑料积木
+	var j := 0.93 + 0.14 * _hash01(col * 13 + row, 7)
 	# 石面：本体 + 竖向微渐变（上亮下暗），对比压小一点才像石不像糖
-	AncientDecor.vgrad(canvas, rect, Color(c.r, c.g, c.b, 0.98 * fade), Color(c.r * 0.88, c.g * 0.88, c.b * 0.88, 0.98 * fade))
+	AncientDecor.vgrad(canvas, rect,
+		Color(c.r * j, c.g * j, c.b * j, 0.98 * fade),
+		Color(c.r * j * 0.88, c.g * j * 0.88, c.b * j * 0.88, 0.98 * fade))
 
 	# 倒角：左上受光，右下压深
 	canvas.draw_line(rect.position + Vector2(1.0, 1.0), Vector2(rect.end.x - 1.0, rect.position.y + 1.0), Color(1, 1, 1, 0.17 * fade), 1.0)
@@ -1174,9 +1178,9 @@ class VictoryOverlay extends Control:
 		var dim := clampf(t * 1.8, 0.0, 0.78)
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.04, 0.08, dim), true)
 
-		var wall_w := s.x * 0.30
-		var wall_h := s.y * 0.24
-		var base := Vector2(s.x * 0.5, s.y * 0.78)
+		var wall_w := s.x * 0.34
+		var wall_h := s.y * 0.22
+		var base := Vector2(s.x * 0.5, s.y * 0.82)
 		var rise := clampf((t - 0.06) / 0.42, 0.0, 1.0)
 
 		# 地平线光：托住城墙，也把画面下半部提亮一点
@@ -1186,59 +1190,79 @@ class VictoryOverlay extends Control:
 		if rise > 0.001:
 			var h := wall_h * rise
 			var top_y := base.y - h
-			var wall := Rect2(base.x - wall_w * 0.5, top_y, wall_w, h)
 
-			# 墙后一圈暖光，城墙才有"被灯照着"的轮廓
-			AncientDecor.soft_glow(self, Vector2(base.x, base.y - h * 0.5), wall_w * 0.86, Color(1.0, 0.72, 0.44), 14, 0.014 * rise)
+			# 墙后一圈暖光，把发光砖墙托在暮色里
+			AncientDecor.soft_glow(self, Vector2(base.x, base.y - wall_h * 0.5), wall_w * 0.82,
+				Color(1.0, 0.74, 0.46), 16, 0.016 * rise)
 
-			# 墙体：上深下浅，底部靠地平线处透出暖意
-			AncientDecor.vgrad(self, wall, Color(0.075, 0.062, 0.095, 0.98), Color(0.135, 0.105, 0.135, 0.98))
+			# 城墙用"发光砖格"砌，而不是一整块实心色块：
+			# 砖一块块亮起来，才看得出是在筑城，也不会糊成一块黑方块。
+			var rows := 9
+			var cols := 13
+			var bw := wall_w / float(cols)
+			var rh := wall_h / float(rows)
+			var filled := rise * float(rows)
+			var gold := Color(1.0, 0.86, 0.60)
+			for r in range(rows):
+				var a := clampf(filled - float(r), 0.0, 1.0)
+				if a <= 0.01:
+					continue
+				var y := base.y - float(r + 1) * rh
+				var shift := bw * 0.5 if r % 2 == 0 else 0.0
+				for c in range(-1, cols + 1):
+					var x := base.x - wall_w * 0.5 + shift + float(c) * bw
+					var cell := Rect2(x + 1.0, y + 1.0, bw - 2.0, rh - 2.0)
+					if cell.end.x < base.x - wall_w * 0.5 - 0.5 or cell.position.x > base.x + wall_w * 0.5 + 0.5:
+						continue
+					# 只留墙身范围内的砖，边缘裁齐
+					cell = cell.intersection(Rect2(base.x - wall_w * 0.5, y, wall_w, rh - 1.0))
+					if cell.size.x < 2.0 or cell.size.y < 2.0:
+						continue
+					draw_rect(cell, Color(1.0, 0.78, 0.50, 0.055 * a), true)
+					draw_rect(cell, Color(gold.r, gold.g, gold.b, 0.30 * a), false, 1.0)
 
-			# 砖缝：错缝排列，横缝压暗、缝上一道极淡高光
-			var row_h := 11.0
-			var seg := 22.0
-			var row := 0
-			var y := top_y + row_h
-			while y < base.y - 1.0:
-				draw_line(Vector2(wall.position.x + 1.0, y), Vector2(wall.end.x - 1.0, y), Color(0, 0, 0, 0.55 * rise), 1.0)
-				draw_line(Vector2(wall.position.x + 1.0, y + 1.0), Vector2(wall.end.x - 1.0, y + 1.0), Color(1.0, 0.84, 0.58, 0.085 * rise), 1.0)
-				var bx := wall.position.x + (seg * 0.5 if row % 2 == 0 else 0.0)
-				while bx < wall.end.x - 1.0:
-					draw_line(Vector2(bx, y - row_h), Vector2(bx, y), Color(0, 0, 0, 0.40 * rise), 1.0)
-					bx += seg
-				y += row_h
-				row += 1
-
-			# 垛口：墙长到一半以上才砌出来
-			if rise > 0.5:
-				var m := clampf((rise - 0.5) / 0.5, 0.0, 1.0)
-				var merlon := 15.0
-				var mx := wall.position.x
-				while mx < wall.end.x - 2.0:
-					var mw := minf(merlon, wall.end.x - mx)
-					var mr := Rect2(mx, top_y - 9.0 * m, mw, 9.0 * m)
-					draw_rect(mr, Color(0.055, 0.042, 0.075, 0.98), true)
-					draw_line(mr.position, Vector2(mr.end.x, mr.position.y), Color(1.0, 0.86, 0.60, 0.42 * m), 1.0)
+			# 垛口：墙砌到顶后再长出来
+			if rise > 0.82:
+				var m := clampf((rise - 0.82) / 0.18, 0.0, 1.0)
+				var merlon := 18.0
+				var mx := base.x - wall_w * 0.5
+				while mx < base.x + wall_w * 0.5 - 3.0:
+					var mw := minf(merlon, base.x + wall_w * 0.5 - mx)
+					var mr := Rect2(mx + 1.0, top_y - 10.0 * m + 1.0, mw - 2.0, 10.0 * m - 1.0)
+					if mr.size.y > 1.5:
+						draw_rect(mr, Color(1.0, 0.78, 0.50, 0.055 * m), true)
+						draw_rect(mr, Color(gold.r, gold.g, gold.b, 0.30 * m), false, 1.0)
 					mx += merlon + 7.0
 
-			# 墙顶金线
-			draw_line(Vector2(wall.position.x, top_y), Vector2(wall.end.x, top_y), Color(1.0, 0.86, 0.60, 0.62 * rise), 1.4)
+			# 墙顶金线 + 贴地的地平线，把墙"放"在地上而不是浮着
+			draw_line(Vector2(base.x - wall_w * 0.5, top_y), Vector2(base.x + wall_w * 0.5, top_y),
+				Color(1.0, 0.90, 0.68, (0.85 if rise > 0.82 else 0.10) * rise), 1.6)
+			# 墙脚一抹暗影，墙才"坐"在地上而不是浮着
+			AncientDecor.vgrad(self, Rect2(base.x - wall_w * 0.62, base.y - 2.0, wall_w * 1.24, 16.0),
+				Color(0.04, 0.03, 0.06, 0.55 * rise), Color(0, 0, 0, 0))
+			draw_line(Vector2(base.x - wall_w * 0.62, base.y), Vector2(base.x + wall_w * 0.62, base.y),
+				Color(1.0, 0.84, 0.56, 0.34 * rise), 1.2)
 
-			# 门洞：拱形，里面透出一点暖黄，是"有人在守"的意思
-			var gate_w := minf(wall_w * 0.20, 34.0)
-			var gate_h := minf(h * 0.62, 40.0) * rise
-			if gate_h > 3.0:
+			# 门洞：一圈拱形轮廓 + 里面一团暖光，是"有人在守"的意思
+			# 拱顶半径 = 门宽一半，门太矮时拱会翻到地平线以下、轮廓自交，
+			# 三角化会直接报错，所以必须等墙砌够了再画
+			var gate_w := minf(wall_w * 0.16, 30.0)
+			var gate_r := gate_w * 0.5
+			var gate_h := minf(wall_h * 0.58, 34.0) * rise
+			if gate_h > gate_r + 3.0:
 				var gx := base.x - gate_w * 0.5
 				var gy := base.y - gate_h
 				var arch := PackedVector2Array()
 				arch.append(Vector2(gx, base.y))
-				arch.append(Vector2(gx, gy + gate_w * 0.5))
-				for i in range(9):
-					var a := PI + PI * float(i) / 8.0
-					arch.append(Vector2(base.x + cos(a) * gate_w * 0.5, gy + gate_w * 0.5 + sin(a) * gate_w * 0.5))
+				# 拱弧从 PI 起，第一个点就是 (gx, gy + r)，别再补一遍
+				for i2 in range(9):
+					var a2 := PI + PI * float(i2) / 8.0
+					arch.append(Vector2(base.x + cos(a2) * gate_r, gy + gate_r + sin(a2) * gate_r))
 				arch.append(Vector2(gx + gate_w, base.y))
-				draw_colored_polygon(arch, Color(1.0, 0.78, 0.48, 0.26 * rise))
-				draw_polyline(arch, Color(1.0, 0.86, 0.60, 0.45 * rise), 1.0, true)
+				AncientDecor.soft_glow(self, Vector2(base.x, base.y - gate_h * 0.5), gate_w * 1.5,
+					Color(1.0, 0.82, 0.54), 14, 0.045 * rise)
+				draw_colored_polygon(arch, Color(1.0, 0.74, 0.44, 0.13 * rise))
+				draw_polyline(arch, Color(1.0, 0.88, 0.64, 0.62 * rise), 1.2, true)
 
 		# 汇聚的碎片：由外向内收到墙顶，收束后化作一点金芒
 		var gather := clampf((t - 0.10) / 0.55, 0.0, 1.0)
