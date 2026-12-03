@@ -9,6 +9,15 @@ const Atmosphere := preload("res://scripts/memory_stories/MemoryAtmosphere.gd")
 const ART := "res://art/"
 const STUDY := ART + "minigames/bg_study.jpg"
 const STREET := ART + "minigames/bg_fort.jpg"
+const BRIDGE_APPROVED_ART := ART + "memory_stories/bridge_approved.png"
+# Coordinates on the approved bridge painting at 1080 × 608.
+const BRIDGE_PRINT_HOTSPOTS := [
+	Rect2(181, 507, 39, 24), Rect2(221, 505, 37, 24),
+	Rect2(285, 500, 29, 21), Rect2(315, 497, 28, 21),
+	Rect2(344, 492, 29, 20), Rect2(403, 490, 28, 20),
+	Rect2(475, 483, 27, 19), Rect2(531, 480, 27, 19),
+]
+const BRIDGE_RETURN_HOTSPOT := Rect2(872, 19, 153, 42)
 const LANTERN_ENTRY_ART := ART + "memory_stories/lantern_entry.jpg"
 const LANTERN_ENTRY_HOTSPOT := Rect2(283, 463, 49, 30)
 const PEACH_ENTRY_HOTSPOT := Rect2(289, 237, 99, 131)
@@ -172,6 +181,7 @@ func button(caption: String, at: Vector2, action: Callable, width := 150.0) -> B
 	return item
 
 func clear_buttons() -> void:
+	set_narration_visible(true)
 	lantern_transition_timer.stop()
 	lantern_next_step = Callable()
 	previous_background.hide()
@@ -369,22 +379,22 @@ func light_lantern() -> void:
 	effects.set_rain(true)
 	play("旧灯复燃 · 雨夜影像", Dialogue.LANTERN_RAIN, show_bridge, true)
 
+func set_narration_visible(show_narration: bool) -> void:
+	for widget in [panel, chapter, title, copy, folio]:
+		widget.visible = show_narration
+
 func show_bridge() -> void:
 	clear_buttons()
-	layout_search_panel(true)
-	title.text = "灯照石桥"
-	copy.text = "金色脚印沿青石路一路亮到桥上。\n点击脚印，循着灯光去石桥。"
-	show_painted_background(STREET)
-	effects.show_detail("bridge_footsteps")
+	show_painted_background(BRIDGE_APPROVED_ART)
+	set_narration_visible(false)
 	var follow := func(): play("桥边的灯", Dialogue.LANTERN_BRIDGE, show_street_end, true)
-	for index in range(Atmosphere.BRIDGE_FOOTSTEPS.size()):
-		var center: Vector2 = Atmosphere.BRIDGE_FOOTSTEPS[index]
-		var extent := Vector2(32, 23).lerp(Vector2(23, 18), float(index) / (Atmosphere.BRIDGE_FOOTSTEPS.size() - 1))
-		var hotspot := add_painted_hotspot("发光脚印%d" % (index + 1), Rect2(center - extent / 2.0, extent), follow)
+	for index in range(BRIDGE_PRINT_HOTSPOTS.size()):
+		var hotspot := add_painted_hotspot("脚印%d" % (index + 1), BRIDGE_PRINT_HOTSPOTS[index], follow)
 		hotspot.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		if index > 0:
 			hotspot.focus_mode = FOCUS_NONE
-	add_back_button()
+	var back := add_painted_hotspot("返回卷中旧忆", BRIDGE_RETURN_HOTSPOT, show_index)
+	back.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 
 func show_street_end() -> void:
 	clear_buttons()
