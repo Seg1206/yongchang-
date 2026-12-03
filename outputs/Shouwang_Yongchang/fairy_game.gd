@@ -70,6 +70,7 @@ func update_story():
 	picture.texture=load(path)
 	page_time=0
 	story_hint.text=("往昔　%d / 5　·　点击翻页　 Esc 跳过"%[intro_page+1]) if mode=="intro" else "点击或按 Enter 翻页"
+	if mode=="intro":story_hint.text+="　 M 卷中旧忆"
 	if mode=="intro" and FileAccess.file_exists(SAVE):story_hint.text+="　 C 续读"
 
 func advance_intro():
@@ -293,7 +294,7 @@ func refresh():
 		"title":
 			title.text="守望 · 永昌　｜　书页初醒"
 			copy.text="我写过沈知微的每一步，却没写过她如何醒来。纸上的一横墨迹，此刻竟比我的手掌还宽。"
-			hint.text="Enter　从书里醒来"+("　　 C　续读" if FileAccess.file_exists(SAVE) else "")
+			hint.text="Enter　从书里醒来　　 M　卷中旧忆"+("　　 C　续读" if FileAccess.file_exists(SAVE) else "")
 		"wake":
 			title.text="序　·　纸间"
 			copy.text="我撑着书页坐了起来。桌边那盏灯，高得像一座楼。"
@@ -337,6 +338,9 @@ func _input(event):
 	if click and mode not in ["intro","memory","end","title"]:return
 	if not click and (not event is InputEventKey or not event.pressed or event.echo):return
 	var k=KEY_ENTER if click else event.keycode
+	if k==KEY_M and mode in ["intro","title"]:
+		get_tree().change_scene_to_file("res://scenes/memory_stories/MemoryStories.tscn")
+		return
 	if mode=="intro":
 		if k==KEY_C and FileAccess.file_exists(SAVE):
 			mode="title"
