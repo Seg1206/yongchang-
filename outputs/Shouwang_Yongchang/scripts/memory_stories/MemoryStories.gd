@@ -400,7 +400,7 @@ func show_street_end() -> void:
 	clear_buttons()
 	title.text = "微缩永昌街道 · 长街"
 	copy.text = "桥边的灯在水面摇曳。沿河走到长街尽头。"
-	set_shot("street", "right", "", "trail")
+	set_shot("street", "right")
 	button("走到街尾", Vector2(798, 316), play_ending)
 	add_back_button()
 
