@@ -5,6 +5,7 @@ signal exit_requested
 const Dialogue := preload("res://scripts/memory_stories/MemoryDialogue.gd")
 const Progress := preload("res://scripts/memory_stories/MemoryProgress.gd")
 const Cinematic := preload("res://scripts/memory_stories/MemoryCinematic.gd")
+const Atmosphere := preload("res://scripts/memory_stories/MemoryAtmosphere.gd")
 const ART := "res://art/"
 const STUDY := ART + "minigames/bg_study.jpg"
 const STREET := ART + "minigames/bg_fort.jpg"
@@ -61,7 +62,7 @@ var collected: Array[int] = []
 var background := TextureRect.new()
 var previous_background := TextureRect.new()
 var portrait := TextureRect.new()
-var effects := preload("res://scripts/memory_stories/MemoryAtmosphere.gd").new()
+var effects := Atmosphere.new()
 var controls := Control.new()
 var panel := Panel.new()
 var chapter := Label.new()
@@ -320,7 +321,7 @@ func show_painted_background(path: String, dissolve := false) -> void:
 	portrait.hide()
 	effects.show_detail("")
 
-func add_painted_hotspot(label: String, area: Rect2, action: Callable) -> void:
+func add_painted_hotspot(label: String, area: Rect2, action: Callable) -> Button:
 	var hotspot := Button.new()
 	hotspot.name = label
 	hotspot.position = area.position
@@ -332,6 +333,7 @@ func add_painted_hotspot(label: String, area: Rect2, action: Callable) -> void:
 	hotspot.add_theme_stylebox_override("focus", frame(Color.TRANSPARENT))
 	hotspot.pressed.connect(action)
 	controls.add_child(hotspot)
+	return hotspot
 
 func collect(index: int) -> void:
 	if index in collected:
@@ -369,10 +371,19 @@ func light_lantern() -> void:
 
 func show_bridge() -> void:
 	clear_buttons()
+	layout_search_panel(true)
 	title.text = "灯照石桥"
-	copy.text = "金色光点沿青石路亮起。循着灯光去石桥。"
-	set_shot("bridge", "wide", "", "trail")
-	button("走向石桥", Vector2(744, 299), func(): play("桥边的灯", Dialogue.LANTERN_BRIDGE, show_street_end, true))
+	copy.text = "金色脚印沿青石路一路亮到桥上。\n点击脚印，循着灯光去石桥。"
+	show_painted_background(STREET)
+	effects.show_detail("bridge_footsteps")
+	var follow := func(): play("桥边的灯", Dialogue.LANTERN_BRIDGE, show_street_end, true)
+	for index in range(Atmosphere.BRIDGE_FOOTSTEPS.size()):
+		var center: Vector2 = Atmosphere.BRIDGE_FOOTSTEPS[index]
+		var extent := Vector2(32, 23).lerp(Vector2(23, 18), float(index) / (Atmosphere.BRIDGE_FOOTSTEPS.size() - 1))
+		var hotspot := add_painted_hotspot("发光脚印%d" % (index + 1), Rect2(center - extent / 2.0, extent), follow)
+		hotspot.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		if index > 0:
+			hotspot.focus_mode = FOCUS_NONE
 	add_back_button()
 
 func show_street_end() -> void:

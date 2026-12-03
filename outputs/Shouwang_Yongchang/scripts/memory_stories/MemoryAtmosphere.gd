@@ -4,6 +4,26 @@ const GOLD := Color("#ffcc83")
 const PETAL := Color("#f6b4c7")
 const BRANCH := Color("#71535d")
 const RATE := 16000
+# Positions on the unscaled 1080 × 608 street painting, from the wet road to the bridge deck.
+const BRIDGE_FOOTSTEPS := [
+	Vector2(218, 535), Vector2(265, 514), Vector2(312, 519),
+	Vector2(357, 504), Vector2(400, 506), Vector2(438, 494),
+	Vector2(474, 498), Vector2(506, 487), Vector2(535, 488),
+	Vector2(559, 477), Vector2(582, 464), Vector2(606, 451),
+	Vector2(630, 437), Vector2(653, 426), Vector2(676, 419),
+	Vector2(697, 412), Vector2(716, 416), Vector2(736, 414),
+]
+const FOOTSTEP_FOREFOOT := [
+	Vector2(-2.5, -12), Vector2(1.5, -12.5), Vector2(4.5, -10.5),
+	Vector2(5.5, -7), Vector2(4.5, -3.5), Vector2(2.5, -1),
+	Vector2(1, 2), Vector2(-2.5, 2.5), Vector2(-4, 0),
+	Vector2(-4.2, -4), Vector2(-4.8, -8), Vector2(-4, -11),
+]
+const FOOTSTEP_HEEL := [
+	Vector2(-2.5, 4.5), Vector2(1, 4.2), Vector2(2.7, 6),
+	Vector2(2.8, 9), Vector2(1.5, 11), Vector2(-1.3, 11.5),
+	Vector2(-3.3, 10), Vector2(-3.9, 7),
+]
 
 var detail := ""
 var elapsed := 0.0
@@ -36,6 +56,8 @@ func _draw() -> void:
 				draw_umbrella(Vector2(559, 305))
 		"lantern":
 			draw_lantern(Vector2(543, 251), 1.0)
+		"bridge_footsteps":
+			draw_bridge_footsteps()
 		"trail", "lights", "golden_road":
 			draw_trail()
 		"branch", "bloom":
@@ -76,6 +98,31 @@ func draw_lantern(center: Vector2, scale_factor: float) -> void:
 	for x in [-13.0, -6.0, 6.0, 13.0]:
 		draw_line(center + Vector2(x, -22) * scale_factor, center + Vector2(x, 20) * scale_factor, Color("#a06043"), 1.0, true)
 	draw_line(center + Vector2(0, 23) * scale_factor, center + Vector2(0, 36) * scale_factor, Color("#cb9c6c"), 2.0, true)
+
+func draw_bridge_footsteps() -> void:
+	var forefoot := PackedVector2Array(FOOTSTEP_FOREFOOT)
+	var heel := PackedVector2Array(FOOTSTEP_HEEL)
+	var last := BRIDGE_FOOTSTEPS.size() - 1
+	for index in range(BRIDGE_FOOTSTEPS.size()):
+		var progress := float(index) / last
+		var alpha := smoothstep(progress * 0.9, progress * 0.9 + 0.28, elapsed)
+		alpha *= 0.78 + 0.14 * sin(lifetime * 2.6 - index * 0.45)
+		var before: Vector2 = BRIDGE_FOOTSTEPS[maxi(index - 1, 0)]
+		var after: Vector2 = BRIDGE_FOOTSTEPS[mini(index + 1, last)]
+		var angle := (after - before).angle() + PI * 0.5
+		var size_factor := lerpf(1.0, 0.52, progress)
+		var side := 1.0 if index % 2 == 0 else -1.0
+		var transform := Transform2D(angle, Vector2(side, 1.0) * size_factor, 0.0, BRIDGE_FOOTSTEPS[index])
+		# Foreshorten the sole and its glow against the plane of the stone.
+		transform.x.y *= 0.62
+		transform.y.y *= 0.62
+		draw_set_transform_matrix(transform)
+		draw_circle(Vector2.ZERO, 16.0, Color(GOLD, alpha * 0.10), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 11.0, Color(GOLD, alpha * 0.14), true, -1.0, true)
+		draw_colored_polygon(forefoot, Color("#ffda9a", alpha))
+		draw_colored_polygon(heel, Color("#ffda9a", alpha))
+		draw_line(Vector2(-2, -8), Vector2(2, -7), Color("#fff3ce", alpha * 0.73), 1.4, true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func draw_trail() -> void:
 	var road := detail == "golden_road"
