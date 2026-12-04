@@ -30,12 +30,15 @@ const REGIONS := [
 var icons: Array[Texture2D] = []
 var route := PackedVector2Array()
 var route_alpha := 0.0
+var route_fade: Tween
 var round_id := 0
 var music := Music.new()
 var stage_index := 0
 var shuffles_left := SHUFFLE_LIMIT
 var shuffle_button: Button
 var fx := preload("res://scripts/minigames/match3/InkstoneEffects.gd").new()
+var opening := preload("res://scripts/minigames/link/LinkOpening.gd").new()
+var streak := preload("res://scripts/minigames/link/LinkStreak.gd").new()
 const TINTS := [
 	Color("#a69869"), Color("#a4667b"), Color("#83684d"), Color("#537e78"),
 	Color("#a87445"), Color("#457388"), Color("#998452"), Color("#537f65"),
@@ -67,6 +70,7 @@ func _ready() -> void:
 		icons.append(tile)
 	_build_ui()
 	start_game()
+	opening.begin()
 
 
 func get_game_id() -> String:
@@ -74,6 +78,8 @@ func get_game_id() -> String:
 
 
 func start_game() -> void:
+	opening.cancel()
+	streak.reset()
 	stage_index = 0
 	shuffles_left = SHUFFLE_LIMIT
 	_start_stage()
@@ -81,8 +87,7 @@ func start_game() -> void:
 
 func _start_stage() -> void:
 	round_id += 1
-	route.clear()
-	route_drawer.queue_redraw()
+	_clear_route()
 	fx.clear()
 	selected = Vector2i(-1, -1)
 	busy = false
@@ -104,6 +109,8 @@ func resume_game() -> void:
 func exit_game() -> void:
 	round_id += 1
 	game_active = false
+	opening.cancel()
+	streak.reset()
 	if get_tree().current_scene == self:
 		get_tree().quit()
 	else:
@@ -169,6 +176,22 @@ func _build_ui() -> void:
 		lines.draw_polyline(route,Color(1,.72,.35,route_alpha*.32),9,true)
 		lines.draw_polyline(route,Color(1,.94,.78,route_alpha),2,true))
 	route_drawer=lines
+	streak.name = "LinkStreak"
+	add_child(streak)
+	streak.z_index = 4
+	streak.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	opening.name = "LinkOpening"
+	opening.icons = icons
+	add_child(opening)
+	opening.z_index = 5
+	opening.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func _clear_route() -> void:
+	if route_fade:
+		route_fade.kill()
+	route.clear()
+	route_drawer.queue_redraw()
 
 
 func _add_button(row: HBoxContainer, caption: String, callback: Callable, tint: Color) -> Button:
@@ -351,7 +374,7 @@ func _render_board() -> void:
 
 
 func _on_tile_pressed(r: int, c: int) -> void:
-	if busy or not game_active or board[_idx(r, c)] < 0:
+	if opening.visible or busy or not game_active or board[_idx(r, c)] < 0:
 		return
 	var cell := Vector2i(r, c)
 	if selected == Vector2i(-1, -1):
@@ -363,12 +386,14 @@ func _on_tile_pressed(r: int, c: int) -> void:
 		_render_board()
 		return
 	if board[_idx(selected.x, selected.y)] != board[_idx(cell.x, cell.y)]:
+		streak.reset()
 		selected = cell
 		status_label.text = "图案不同，已重新选择"
 		_render_board()
 		return
 	var path := _path(selected,cell)
 	if path.is_empty():
+		streak.reset()
 		selected = cell
 		status_label.text = "路径不通，已重新选择"
 		_render_board()
@@ -380,7 +405,7 @@ func _on_tile_pressed(r: int, c: int) -> void:
 	var first := tile_buttons[0]
 	var step := first.size + Vector2.ONE * TILE_GAP
 	var center := first.global_position + first.size*.5 - global_position
-	route.clear()
+	_clear_route()
 	for point: Vector2i in path:
 		route.append(center+Vector2(point.y,point.x)*step)
 	route_alpha=1
@@ -389,8 +414,8 @@ func _on_tile_pressed(r: int, c: int) -> void:
 	fx.mark(PackedVector2Array([route[-1]]),board[_idx(a.x,a.y)],3,1)
 	await get_tree().create_timer(.25).timeout
 	if current_round!=round_id:return
-	var fade:=create_tween()
-	fade.tween_method(func(value):route_alpha=value;route_drawer.queue_redraw(),1.0,0.0,.32)
+	route_fade = create_tween()
+	route_fade.tween_method(_set_route_alpha, 1.0, 0.0, .32)
 	selected = Vector2i(-1, -1)
 	var tile_type := board[_idx(a.x, a.y)]
 	board[_idx(a.x, a.y)] = EMPTY
@@ -398,6 +423,7 @@ func _on_tile_pressed(r: int, c: int) -> void:
 	status_label.text = "%s · 已配对" % NAMES[tile_type]
 	_render_board()
 	_update_hud()
+	streak.confirm_match(route, Rect2(grid.global_position-global_position, grid.size))
 	busy = false
 	_check_end()
 	if game_active and _find_any_pair().is_empty():
@@ -405,10 +431,16 @@ func _on_tile_pressed(r: int, c: int) -> void:
 
 
 func _reshuffle() -> void:
-	if busy or not game_active or shuffles_left <= 0:
+	if opening.visible or busy or not game_active or shuffles_left <= 0:
 		return
 	shuffles_left -= 1
+	streak.reset()
 	_shuffle_remaining("剩余藏品已重排。")
+
+
+func _set_route_alpha(value: float) -> void:
+	route_alpha = value
+	route_drawer.queue_redraw()
 
 
 func _shuffle_remaining(message: String) -> void:

@@ -9,7 +9,7 @@ class_name MinigameBgm
 
 ## 曲目表：路径 + 该曲的基准音量（两首电平不一样，单独给）
 const TRACKS := {
-	"fort": {"path": "res://audio/minigames/bgm_fort.mp3", "db": -11.0},
+	"fort": {"path": "res://audio/minigames/fort_player_music.wav", "db": -11.0},
 	"memory": {"path": "res://audio/minigames/bgm_memory.mp3", "db": -12.0},
 }
 
@@ -90,7 +90,10 @@ func open(track: String) -> void:
 	elif stream_res is AudioStreamOggVorbis:
 		(stream_res as AudioStreamOggVorbis).loop = true
 	elif stream_res is AudioStreamWAV:
-		(stream_res as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+		var wav := stream_res as AudioStreamWAV
+		wav.loop_begin = 0
+		wav.loop_end = roundi(wav.get_length() * wav.mix_rate)
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 
 	stream = stream_res
 	volume_db = SILENT_DB

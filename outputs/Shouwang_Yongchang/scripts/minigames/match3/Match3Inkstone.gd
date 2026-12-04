@@ -17,7 +17,7 @@ const ROUNDS := [
 ]
 const Look := preload("res://scripts/minigames/PuzzleLook.gd")
 const Music := preload("res://scripts/minigames/PuzzleMusic.gd")
-const SOUND := preload("res://audio/inkstone.wav")
+const SOUND := preload("res://audio/minigames/inkstone_player_music.wav")
 const CLEAR_SOUND := preload("res://audio/inkstone_clear.wav")
 const IDLE_HINT_SECONDS := 8.0
 const NO_CELL := Vector2i(-1, -1)

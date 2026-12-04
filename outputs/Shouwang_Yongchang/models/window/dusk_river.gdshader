@@ -41,8 +41,12 @@ void fragment() {
 		float highlight = smoothstep(0.21, 0.6, dot(color, vec3(0.30, 0.57, 0.13)));
 		color += vec3(1.0, 0.62, 0.40) * crest * highlight * movement * 0.085;
 	} else {
-		uv.y = abs(uv.y);
-		color = texture(view_art, vec2(mirrored_u(uv.x), uv.y)).rgb;
+		float sky = smoothstep(0.0, 0.26, -uv.y);
+		float haze = smoothstep(0.02, 0.62, max(-uv.x, uv.x - 1.0));
+		float sample_v = uv.y < 0.0 ? -uv.y * 0.65 : uv.y;
+		color = texture(view_art, vec2(mirrored_u(uv.x), sample_v)).rgb;
+		vec3 dusk = mix(vec3(0.70, 0.51, 0.53), vec3(0.51, 0.42, 0.56), smoothstep(-0.5, 0.55, 0.37 - uv.y));
+		color = mix(color, dusk, max(sky, haze * 0.94));
 	}
 	ALBEDO = color;
 }

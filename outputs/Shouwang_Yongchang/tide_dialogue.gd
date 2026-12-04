@@ -1,6 +1,8 @@
 extends Control
 signal finished
 
+const DialogueFrame := preload("res://scripts/DialogueFrame.gd")
+
 const PAGES := [
 	[0,"旁白","午后，阳光透过雕花木窗。沈知微翻开龙湾水乡旧志，指尖轻轻描过地图上的河流。"],
 	[0,"沈知微","这里就是永昌吗？"],
@@ -37,32 +39,25 @@ const PAGES := [
 ]
 const ACTS := ["随口的一句话","他没有说出口的准备","前世的错过","今生重新发现","迟来的约定"]
 const ART := [
-	preload("res://art/tide/reading.png"),
-	preload("res://art/tide/gu.png"),
-	preload("res://art/tide/drawing.png"),
-	preload("res://art/tide/map.png"),
-	preload("res://art/tide/looking.png"),
-	preload("res://art/tide/farewell.png"),
-	preload("res://art/tide/storyboard/01.jpg"),
-	preload("res://art/tide/storyboard/02.jpg"),
-	preload("res://art/tide/storyboard/03.jpg"),
-	preload("res://art/tide/storyboard/04.jpg"),
-	preload("res://art/tide/storyboard/05.png"),
-	preload("res://art/tide/storyboard/06.png"),
-	preload("res://art/tide/storyboard/07.png"),
-	preload("res://art/tide/storyboard/08.png"),
-	preload("res://art/tide/storyboard/09.jpg"),
-	preload("res://art/tide/storyboard/10.jpg"),
-	preload("res://art/tide/storyboard/11-leaf.png"),
+	"res://art/tide/hd/reading.png",
+	"res://art/tide/hd/gu.png",
+	"res://art/tide/hd/drawing.png",
+	"res://art/tide/hd/map.png",
+	"res://art/tide/hd/looking.png",
+	"res://art/tide/hd/farewell.png",
+	"res://art/tide/hd/01.png",
+	"res://art/tide/hd/02.png",
+	"res://art/tide/hd/03.png",
+	"res://art/tide/hd/04.png",
+	"res://art/tide/hd/05.png",
+	"res://art/tide/hd/06.png",
+	"res://art/tide/hd/07.png",
+	"res://art/tide/hd/08.png",
+	"res://art/tide/hd/09.png",
+	"res://art/tide/hd/10.png",
+	"res://art/tide/hd/11-leaf.png",
 ]
 const SHOTS := [0, 0, 1, 0, 4, 1, 4, 6, 2, 2, 7, 8, 9, 3, 3, 10, 3, 11, 12, 13, 3, 14, 15, 1, 2, 5, 5, 5, 4, 4, 4, 16]
-const BOOKSHELF_LINES := [
-	[0, "旁白", "渡口涨潮。他拆下自己的书箱盖，把刻着清辞二字的那面翻向水，再将板系牢。"],
-	[0, "旁白", "知微踏过去时，鞋尖只沾了一瓣花。"],
-]
-const BOOKSHELF_ART := preload("res://art/story/1.png")
-
-var bookshelf_memory := false
 var index := 0
 var auto := false
 var auto_age := 0.0
@@ -75,9 +70,6 @@ var chapter := Label.new()
 var motion: Tween
 var auto_button: Button
 var font := SystemFont.new()
-
-func use_bookshelf_memory() -> void:
-	bookshelf_memory = true
 
 func area(n:Control,l:float,t:float,r:float,b:float):
 	add_child(n)
@@ -99,30 +91,20 @@ func _ready():
 	glow.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	area(chapter,.04,.045,.54,.11)
 	ink(chapter,16,Color("#ffe9bc"))
-	var panel:=Panel.new()
-	area(panel,.055,.745,.945,.943)
-	var paper:=StyleBoxFlat.new()
-	paper.bg_color=Color("#f5dfd9f5")
-	paper.border_color=Color("#ceac76")
-	paper.set_border_width_all(2)
-	paper.set_corner_radius_all(17)
-	paper.shadow_color=Color("#392017aa")
-	paper.shadow_size=12
-	panel.add_theme_stylebox_override("panel",paper)
-	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	area(speaker,.085,.69,.285,.761)
-	ink(speaker,23,Color("#fff0d8"))
-	speaker.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	speaker.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	var nameplate:=paper.duplicate() as StyleBoxFlat
-	nameplate.bg_color=Color("#74423f")
-	speaker.add_theme_stylebox_override("normal",nameplate)
-	area(dialogue,.093,.78,.883,.922)
+	var panel := DialogueFrame.new()
+	panel.mount(self)
+	panel.fit(speaker, DialogueFrame.NAME)
+	ink(speaker, 22, DialogueFrame.IVORY)
+	panel.style_name(speaker)
+	panel.fit(dialogue, DialogueFrame.TEXT)
 	dialogue.add_theme_font_override("normal_font",font)
-	dialogue.add_theme_font_size_override("normal_font_size",26)
-	dialogue.add_theme_color_override("default_color",Color("#352026"))
+	dialogue.add_theme_font_size_override("normal_font_size",24)
+	dialogue.add_theme_color_override("default_color",DialogueFrame.INK)
+	dialogue.add_theme_constant_override("line_separation", 6)
+	dialogue.scroll_active = false
+	dialogue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	make_button("▾",.877,.849,advance)
+	panel.add_next(advance)
 	make_button("回顾",.856,.15,history)
 	auto_button=make_button("自动",.856,.218,toggle_auto)
 	make_button("跳过",.856,.286,finish)
@@ -149,9 +131,9 @@ func make_button(caption:String,x:float,y:float,callback:Callable)->Button:
 
 func show_line():
 	if motion:motion.kill()
-	var row: Array = BOOKSHELF_LINES[index] if bookshelf_memory else PAGES[index]
+	var row: Array = PAGES[index]
 	var act:int=row[0]
-	chapter.text = "页边记忆   ·   朝下的名字" if bookshelf_memory else "未寄出的地图   ·   "+ACTS[act]
+	chapter.text = "未寄出的地图   ·   "+ACTS[act]
 	speaker.text=row[1]
 	dialogue.text=row[2]
 	dialogue.visible_ratio=0
@@ -160,7 +142,7 @@ func show_line():
 	previous.pivot_offset=shot.pivot_offset
 	previous.rotation=shot.rotation
 	var art_index: int = SHOTS[index]
-	shot.texture = BOOKSHELF_ART if bookshelf_memory else ART[art_index]
+	shot.texture = load(ART[art_index]) as Texture2D
 	var focus := [
 		Vector2(.52,.35),Vector2(.55,.32),Vector2(.65,.55),
 		Vector2(.50,.48),Vector2(.44,.31),Vector2(.63,.30),
@@ -168,13 +150,13 @@ func show_line():
 	if art_index>=6:focus=Vector2(.5,.44)
 	var drift := Vector2(float(index%3-1)*.06,float(index%5-2)*.027)
 	shot.pivot_offset=size*(focus+drift)
-	shot.scale=Vector2.ONE*(1.047+.009*float(index%5))
+	shot.scale=Vector2.ONE*(1.026+.003*float(index%5))
 	shot.rotation=-.006+.0018*float(index%7)
 	shot.modulate.a=0.0 if previous.texture else 1.0
 	auto_age=0
 	motion=create_tween().set_parallel()
 	motion.tween_property(shot,"modulate:a",1.,.52)
-	motion.tween_property(shot,"scale",shot.scale+Vector2.ONE*(.019+.005*(index%4)),3.5).set_trans(Tween.TRANS_SINE)
+	motion.tween_property(shot,"scale",shot.scale+Vector2.ONE*(.014+.003*(index%4)),3.5).set_trans(Tween.TRANS_SINE)
 	motion.tween_property(shot,"rotation",shot.rotation*.25,2.8)
 	motion.tween_property(dialogue,"visible_ratio",1.,clampf(dialogue.text.length()*.039,.24,2.7))
 
@@ -195,8 +177,7 @@ func advance():
 		if motion:motion.kill()
 		shot.modulate.a=1
 		return
-	var line_count := BOOKSHELF_LINES.size() if bookshelf_memory else PAGES.size()
-	if index>=line_count-1:
+	if index>=PAGES.size()-1:
 		finish()
 	else:
 		index+=1

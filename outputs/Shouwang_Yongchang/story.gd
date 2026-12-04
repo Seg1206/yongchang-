@@ -1,6 +1,7 @@
 extends Node2D
 const PLAYER = preload("res://Player.tscn")
 const WORLD = preload("res://landscape.gd")
+const DialogueFrame := preload("res://scripts/DialogueFrame.gd")
 const SAVE = "user://spring.cfg"
 const TITLES = ["春信 · 初见","夏蝉 · 心动不知","秋书 · 旧约浮现"]
 const OBJECTS = ["桃枝间的书页","藏书阁 · 顾清辞","旧水闸","桃花渡 · 顾清辞","族谱室","双鱼印旧箱"]
@@ -23,6 +24,10 @@ var hint := Label.new()
 var heading := Label.new()
 var marker := Label.new()
 var shade := ColorRect.new()
+var dialogue_frame := DialogueFrame.new()
+var dialogue_name := Label.new()
+var dialogue_text := Label.new()
+var dialogue_hint := Label.new()
 var font := SystemFont.new()
 
 func slab(x:float,w:float,y:float)->StaticBody2D:
@@ -74,19 +79,36 @@ func _ready():
 	ui.add_child(shade)
 	ui.add_child(portrait)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.position = Vector2(38,400)
+	portrait.position = Vector2(72,235)
 	portrait.size = Vector2(158,181)
 	shade.color = Color("#f6eedeea")
 	label(ui,panel,Vector2(54,415),23)
 	panel.size.x = 954
 	panel.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label(ui,hint,Vector2(54,554),17)
+	dialogue_frame.mount(ui)
+	for item in [dialogue_name, dialogue_text, dialogue_hint]:
+		item.add_theme_font_override("font", font)
+		item.add_theme_color_override("font_color", DialogueFrame.INK)
+		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dialogue_name.add_theme_font_size_override("font_size", 22)
+	dialogue_text.add_theme_font_size_override("font_size", 24)
+	dialogue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_hint.add_theme_font_size_override("font_size", 16)
+	dialogue_frame.fit(dialogue_name, DialogueFrame.NAME)
+	dialogue_frame.style_name(dialogue_name)
+	dialogue_frame.fit(dialogue_text, DialogueFrame.TEXT)
+	dialogue_frame.fit(dialogue_hint, Rect2(0.089, 0.681, 0.75, 0.11))
 	refresh()
 
 func refresh():
 	npc.role = 2 if chapter==2 else 1
 	npc.queue_redraw()
 	portrait.hide()
+	dialogue_frame.visible = mode in ["talk", "end"]
+	shade.visible = not dialogue_frame.visible
+	panel.visible = not dialogue_frame.visible
+	hint.visible = not dialogue_frame.visible
 	panel.position.x = 54
 	panel.size.x = 954
 	world.chapter = chapter
@@ -121,14 +143,13 @@ func refresh():
 			if FACES.has(parts[0]):
 				portrait.texture = FACES[parts[0]]
 				portrait.show()
-				panel.position.x = 220
-				panel.size.x = 820
-			panel.text = parts[0]+"\n"+parts[1]
-			hint.position.x = panel.position.x
-			hint.text = "E 或 Enter   继续"
+			dialogue_name.text = parts[0]
+			dialogue_text.text = parts[1]
+			dialogue_hint.text = "E 或 Enter   继续"
 		"end":
-			panel.text = "秋书 · 卷末\n窗外传来船桨声。知微没有抬头。"
-			hint.text = "本次试玩结束     ·     Enter  返回题页"
+			dialogue_name.text = "旁白"
+			dialogue_text.text = "秋书 · 卷末\n窗外传来船桨声。知微没有抬头。"
+			dialogue_hint.text = "本次试玩结束     ·     Enter  返回题页"
 
 func save_game():
 	var cfg := ConfigFile.new()

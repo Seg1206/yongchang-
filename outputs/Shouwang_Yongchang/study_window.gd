@@ -29,15 +29,6 @@ func _ready() -> void:
 	add_child(branches)
 	_surface_boughs(branches)
 
-	var spill := SpotLight3D.new()
-	add_child(spill)
-	spill.position = Vector3(2.6, 3.45, -5.1)
-	spill.look_at(Vector3(2.43, 1.08, -.85))
-	spill.light_color = Color("#e8edf5")
-	spill.light_energy = .44
-	spill.spot_range = 6.2
-	spill.spot_angle = 35.0
-	spill.spot_attenuation = 1.4
 	_build_petals()
 
 
@@ -85,12 +76,17 @@ func _build_far_bank() -> void:
 	# castle closer than the hills so they shift subtly with the camera.
 	const COLUMNS := 118
 	const ROWS := 41
+	var columns := PackedFloat32Array([-10.0])
+	var rows := PackedFloat32Array([-8.0])
+	for column in COLUMNS + 1:
+		columns.append(lerpf(-1.1, 2.1, float(column) / COLUMNS))
+	for row in ROWS + 1:
+		rows.append(lerpf(-.28, .646, float(row) / ROWS))
+	columns.append(11.0)
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in range(ROWS + 1):
-		for column in range(COLUMNS + 1):
-			var u := lerpf(-1.1, 2.1, float(column) / COLUMNS)
-			var v := lerpf(-.28, .646, float(row) / ROWS)
+	for v in rows:
+		for u in columns:
 			var flat := ART_CENTER + Vector3((u - .5) * ART_SIZE.x, (.5 - v) * ART_SIZE.y, 0)
 			var gate := smoothstep(.58, .67, u) * (1.0 - smoothstep(.84, .94, u))
 			gate *= smoothstep(.25, .36, v) * (1.0 - smoothstep(.60, SHORE_V, v))
@@ -99,10 +95,11 @@ func _build_far_bank() -> void:
 			var relief := maxf(gate * 1.1, bridge * .72)
 			surface.set_uv(Vector2(u, v))
 			surface.add_vertex(VIEW_POSITION.lerp(flat, 1.0 - relief / (VIEW_POSITION.z - ART_CENTER.z)))
-	for row in ROWS:
-		for column in COLUMNS:
-			var i := row * (COLUMNS + 1) + column
-			for index in [i, i + 1, i + COLUMNS + 1, i + 1, i + COLUMNS + 2, i + COLUMNS + 1]:
+	var stride := columns.size()
+	for row in rows.size() - 1:
+		for column in stride - 1:
+			var i := row * stride + column
+			for index in [i, i + 1, i + stride, i + 1, i + stride + 1, i + stride]:
 				surface.add_index(index)
 	surface.generate_normals()
 	var backdrop := MeshInstance3D.new()
@@ -117,7 +114,7 @@ func _build_river() -> void:
 	var water := MeshInstance3D.new()
 	water.name = "RiverSurface"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(56.0, 12.04)
+	plane.size = Vector2(330.0, 12.30)
 	water.mesh = plane
 	water.position = Vector3(ART_CENTER.x, ART_CENTER.y + (.5 - SHORE_V) * ART_SIZE.y, -10)
 	water.material_override = _scenery_material(true)

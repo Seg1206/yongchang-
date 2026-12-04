@@ -1,149 +1,232 @@
 extends Control
-signal chosen(action:String)
-var mist:=ShaderMaterial.new()
-var menu:=VBoxContainer.new()
-var settings:=VBoxContainer.new()
-var busy:=false
-var cursor_ring:=Control.new()
-var labels:Array[Label]=[]
-var values:=[50,50,1,1]
-var pending:="开始游戏"
-var ring:=0.0
-var config:=ConfigFile.new()
-func place(n:Control,x:float,y:float,w:float,h:float):
-	add_child(n)
-	n.anchor_left=x
-	n.anchor_top=y
-	n.anchor_right=x+w
-	n.anchor_bottom=y+h
-func label(parent:Control,s:String,px:int)->Label:
-	var l:=Label.new()
-	parent.add_child(l)
-	l.text=s
-	l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size",px)
-	return l
-func btn(parent:Control,s:String,fn:Callable)->Button:
-	var b:=Button.new()
-	parent.add_child(b)
-	b.flat=true
-	b.text=s
-	b.pressed.connect(fn)
-	return b
-func _ready():
-	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var bg:=TextureRect.new()
-	place(bg,0,0,1,1)
-	bg.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	bg.texture=preload("res://art/story/5.png")
-	mist.shader=preload("res://menu_mist.gdshader")
-	bg.material=mist
-	place(menu,.345,.14,.31,.72)
-	menu.alignment=BoxContainer.ALIGNMENT_CENTER
-	var heading:=label(menu,"Y O N G C H A N G",31)
-	var thin:=SystemFont.new()
-	thin.font_names=PackedStringArray(["Segoe UI Light","Arial"])
-	heading.add_theme_font_override("font",thin)
-	menu.add_child(HSeparator.new())
-	var sub:=label(menu,"守望永昌   /   OLD DREAMS",11)
-	sub.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	for action in ["开始游戏","继续故事","设置","离开"]:
-		var b:=btn(menu,"　".join(action.split()),select.bind(action))
-		var serif:=SystemFont.new()
-		serif.font_names=PackedStringArray(["SimSun"])
-		b.add_theme_font_override("font",serif)
-		b.disabled=action=="继续故事" and not FileAccess.file_exists("user://fairy_book.cfg")
-	label(menu,"↑ ↓  选择     Enter  确认",11)
-	for item in menu.get_children():
-		item.modulate.a=0
-		create_tween().tween_property(item,"modulate:a",1.,.8).set_delay(.5+minf(1.25,item.get_index()*.25))
-	place(settings,.345,.19,.31,.66)
-	settings.alignment=BoxContainer.ALIGNMENT_CENTER
-	btn(settings,"‹  BACK   返回主菜单",func():swap(settings,menu))
-	config.load("user://opening_settings.cfg")
-	for i in 4:
-		var row:=HBoxContainer.new()
-		settings.add_child(row)
-		values[i]=int(config.get_value("display",str(i),values[i]))
-		label(row,["SFX","Volume","FPS","Screen"][i],14).custom_minimum_size.x=55
-		btn(row,"‹",adjust.bind(i,-1))
-		var slider:=HSlider.new()
-		row.add_child(slider)
-		slider.name="Track"
-		slider.size_flags_horizontal=SIZE_EXPAND_FILL
-		slider.max_value=[100,100,2,1][i]
-		slider.step=5 if i<2 else 1
-		slider.value=values[i]
-		labels.append(label(row,"",13))
-		labels[i].custom_minimum_size.x=52
-		slider.value_changed.connect(func(v):values[i]=int(v);apply_value(i))
-		btn(row,"›",adjust.bind(i,1))
-		apply_value(i)
-	label(settings,"灯下，往事将醒。",13)
-	btn(settings,"Confirm  ›",func():begin("开始游戏"))
-	settings.hide()
-	add_child(cursor_ring)
-	cursor_ring.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	cursor_ring.draw.connect(func():cursor_ring.draw_arc(Vector2.ZERO,8,0,TAU,32,Color(1,.94,.84,.72),1,true))
-	menu.get_child(3).grab_focus()
-func apply_value(i:int):
-	var v:int=values[i]
-	labels[i].text=str(v) if i<2 else (["30 FPS","60 FPS","120 FPS"][v] if i==2 else ["Window","Full"][v])
-	if i==0:
-		if AudioServer.get_bus_index("SFX")<0:
-			AudioServer.add_bus()
-			AudioServer.set_bus_name(AudioServer.bus_count-1,"SFX")
-		AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"),linear_to_db(maxf(.0001,v/100.)))
-	if i==1:AudioServer.set_bus_volume_db(0,linear_to_db(maxf(.0001,v/100.)))
-	if i==2:Engine.max_fps=[30,60,120][v]
-	if i==3 and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if v else DisplayServer.WINDOW_MODE_WINDOWED)
-	config.set_value("display",str(i),v)
-func adjust(i:int,d:int):
-	var slider:HSlider=labels[i].get_parent().get_node("Track")
-	slider.value+=d*slider.step
-func swap(old:Control,next:Control):
-	if busy:return
-	busy=true
-	await create_tween().tween_property(old,"modulate:a",0.,.65).finished
-	old.hide()
-	next.modulate.a=0
-	next.show()
-	mist.set_shader_parameter("prefs",1. if next==settings else 0.)
-	await create_tween().tween_property(next,"modulate:a",1.,.65).finished
-	busy=false
-func select(action:String):
-	if busy:return
-	if action=="设置":swap(menu,settings)
-	elif action=="离开":chosen.emit(action)
-	else:begin(action)
-func begin(action:String):
-	if busy:return
-	busy=true
-	config.save("user://opening_settings.cfg")
-	var old:=settings if settings.visible else menu
-	create_tween().tween_property(old,"modulate:a",0.,.6)
-	var overlay:=Control.new()
-	place(overlay,0,0,1,1)
-	overlay.draw.connect(func():
-		var center:=size*.5
-		var fade:=sin(PI*ring)
-		var f:=ThemeDB.fallback_font
-		for j in 26:
-			var angle:=j*TAU/26+ring*1.8
-			overlay.draw_set_transform(center+Vector2.from_angle(angle)*size.y*(.14+.16*ring),angle+PI/2,Vector2.ONE)
-			overlay.draw_string(f,Vector2.ZERO,"YONGCHANG·MEMORY·"[j%16],HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color(1,.93,.78,fade))
-		overlay.draw_set_transform(center,0,Vector2.ONE)
-		overlay.draw_string(f,Vector2(-95,4),"往　　　　 昔",HORIZONTAL_ALIGNMENT_CENTER,190,29,Color(1,.94,.81,fade))
-		overlay.draw_string(f,Vector2(-100,36),"A MEMORY RETURNS",HORIZONTAL_ALIGNMENT_CENTER,200,11,Color(1,.94,.81,fade)))
-	await create_tween().tween_method(func(v):ring=v;mist.set_shader_parameter("gate",v);overlay.queue_redraw(),0.,1.,3.).finished
-	chosen.emit(action)
-	overlay.queue_free()
-	settings.hide()
-	menu.show()
-	menu.modulate.a=1
-	mist.set_shader_parameter("gate",0.)
-	busy=false
 
-func _process(_dt):
-	cursor_ring.visible=settings.visible or busy
-	cursor_ring.position=get_local_mouse_position()
+signal chosen(action: String)
+
+const ButtonSkin := preload("res://scripts/OpeningMenuButton.gd")
+const Gate := preload("res://scripts/OpeningGate.gd")
+const Petals := preload("res://scripts/OpeningPetals.gd")
+const LANDSCAPE := preload("res://art/opening/moon_river.png")
+const TITLE := preload("res://art/opening/old_dreams_title.png")
+const ART_SHADER := preload("res://scripts/opening_water.gdshader")
+const OPTIONS := ["SFX", "Volume", "FPS", "Screen"]
+const FRAME_RATES := [30, 60, 120]
+const SETTINGS_FILE := "user://opening_settings.cfg"
+const SAVE_FILE := "user://fairy_book.cfg"
+
+var menu := VBoxContainer.new()
+var settings := VBoxContainer.new()
+var chapters := VBoxContainer.new()
+var heading := TextureRect.new()
+var material_art := ShaderMaterial.new()
+var serif := SystemFont.new()
+var values := [50, 50, 1, 1]
+var tracks: Array[HSlider] = []
+var labels: Array[Label] = []
+var available_resume: Button
+var start_button: Button
+var busy := false
+var softness := 0.0
+var config := ConfigFile.new()
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	serif.font_names = PackedStringArray(["KaiTi", "STKaiti", "SimSun", "Microsoft YaHei"])
+	var illustration := TextureRect.new()
+	illustration.texture = LANDSCAPE
+	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	illustration.mouse_filter = MOUSE_FILTER_IGNORE
+	material_art.shader = ART_SHADER
+	illustration.material = material_art
+	place(illustration, Rect2(0, 0, 1, 1))
+	place(Petals.new(), Rect2(0, 0, 1, 1))
+	heading.texture = TITLE
+	heading.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	heading.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	heading.mouse_filter = MOUSE_FILTER_IGNORE
+	place(heading, Rect2(0.496, 0.095, 0.452, 0.277))
+	build_menu()
+	build_chapters()
+	build_settings()
+	visibility_changed.connect(refresh_focus)
+	refresh_focus()
+	heading.modulate.a = 0.0
+	var reveal := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	reveal.tween_property(heading, "modulate:a", 1.0, 0.92).set_delay(0.10)
+	for item in menu.get_children():
+		item.modulate.a = 0.0
+		reveal.tween_property(item, "modulate:a", 1.0, 0.47).set_delay(0.46 + 0.075 * item.get_index())
+
+func place(control: Control, area: Rect2) -> void:
+	add_child(control)
+	control.anchor_left = area.position.x
+	control.anchor_top = area.position.y
+	control.anchor_right = area.end.x
+	control.anchor_bottom = area.end.y
+
+func text_label(parent: Control, caption: String, points: int, ink := Color("#f5d3b1")) -> Label:
+	var item := Label.new()
+	item.text = caption
+	item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	item.add_theme_font_override("font", serif)
+	item.add_theme_font_size_override("font_size", points)
+	item.add_theme_color_override("font_color", ink)
+	parent.add_child(item)
+	return item
+
+func button(parent: Control, caption: String, action: Callable, points := 22) -> Button:
+	var item := ButtonSkin.new()
+	item.text = caption
+	item.add_theme_font_override("font", serif)
+	item.add_theme_font_size_override("font_size", points)
+	item.pressed.connect(action)
+	parent.add_child(item)
+	return item
+
+func build_menu() -> void:
+	place(menu, Rect2(0.632, 0.389, 0.181, 0.389))
+	menu.add_theme_constant_override("separation", 10)
+	start_button = button(menu, "开 始 游 戏", select.bind("开始游戏"))
+	available_resume = button(menu, "继 续 故 事", select.bind("继续故事"))
+	button(menu, "章 节 选 择", select.bind("章节选择"))
+	button(menu, "设 置", select.bind("设置"))
+	button(menu, "离 开", select.bind("离开"))
+
+func build_chapters() -> void:
+	place(chapters, Rect2(0.622, 0.417, 0.203, 0.32))
+	chapters.add_theme_constant_override("separation", 12)
+	var entry := button(chapters, "第一章 · 往昔", begin.bind("开始游戏"), 23)
+	entry.tooltip_text = "重看开篇回忆"
+	text_label(chapters, "有些温柔，便已刻进了往昔。", 16, Color("#dab6a0"))
+	button(chapters, "返回主菜单", back_to_menu.bind(chapters), 17)
+	chapters.hide()
+
+func build_settings() -> void:
+	place(settings, Rect2(0.582, 0.377, 0.28, 0.441))
+	settings.add_theme_constant_override("separation", 9)
+	button(settings, "返回主菜单", back_to_menu.bind(settings), 17)
+	config.load(SETTINGS_FILE)
+	for i in OPTIONS.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		settings.add_child(row)
+		text_label(row, OPTIONS[i], 15).custom_minimum_size.x = 54
+		add_step(row, "‹", i, -1)
+		var slider := HSlider.new()
+		slider.name = "Track"
+		slider.max_value = 100 if i < 2 else (2 if i == 2 else 1)
+		slider.step = 5 if i < 2 else 1
+		slider.value = clampi(int(config.get_value("display", str(i), values[i])), 0, int(slider.max_value))
+		slider.size_flags_horizontal = SIZE_EXPAND_FILL
+		slider.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.add_child(slider)
+		tracks.append(slider)
+		labels.append(text_label(row, "", 14))
+		labels[i].custom_minimum_size.x = 57
+		add_step(row, "›", i, 1)
+		apply_value(slider.value, i)
+		slider.value_changed.connect(apply_value.bind(i))
+	button(settings, "确认并开始", begin.bind("开始游戏"), 17)
+	settings.hide()
+
+func add_step(row: HBoxContainer, caption: String, index: int, direction: int) -> void:
+	var step := Button.new()
+	step.text = caption
+	step.flat = true
+	step.pressed.connect(func(): tracks[index].value += direction * tracks[index].step)
+	row.add_child(step)
+
+func apply_value(value: float, index: int) -> void:
+	var v := int(value)
+	values[index] = v
+	match index:
+		0, 1:
+			var bus := 0
+			if index == 0:
+				bus = AudioServer.get_bus_index("SFX")
+				if bus == -1:
+					AudioServer.add_bus()
+					bus = AudioServer.bus_count - 1
+					AudioServer.set_bus_name(bus, "SFX")
+			AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(0.0001, v / 100.0)))
+			labels[index].text = str(v)
+		2:
+			Engine.max_fps = FRAME_RATES[v]
+			labels[index].text = "%d FPS" % FRAME_RATES[v]
+		3:
+			labels[index].text = ["Window", "Full"][v]
+			if DisplayServer.get_name() != "headless":
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if v else DisplayServer.WINDOW_MODE_WINDOWED)
+	config.set_value("display", str(index), v)
+
+func refresh_focus() -> void:
+	if is_visible_in_tree() and menu.visible and not busy:
+		available_resume.disabled = not FileAccess.file_exists(SAVE_FILE)
+		start_button.grab_focus()
+
+func back_to_menu(old: Control) -> void:
+	if old == settings:
+		config.save(SETTINGS_FILE)
+	swap(old, menu)
+
+func set_softness(value: float) -> void:
+	softness = value
+	material_art.set_shader_parameter("softness", value)
+
+func swap(old: Control, next: Control) -> void:
+	if busy:
+		return
+	busy = true
+	var closing := create_tween().set_parallel()
+	closing.tween_property(old, "modulate:a", 0.0, 0.22)
+	closing.tween_method(set_softness, softness, 0.0 if next == menu else 0.85, 0.36)
+	await closing.finished
+	old.hide()
+	next.modulate.a = 0.0
+	next.show()
+	await create_tween().tween_property(next, "modulate:a", 1.0, 0.34).finished
+	busy = false
+	(next.get_child(0) as Control).grab_focus()
+
+func select(action: String) -> void:
+	if busy:
+		return
+	match action:
+		"设置":
+			swap(menu, settings)
+		"章节选择":
+			swap(menu, chapters)
+		"离开":
+			chosen.emit(action)
+		_:
+			begin(action)
+
+func begin(action: String) -> void:
+	if busy:
+		return
+	busy = true
+	config.save(SETTINGS_FILE)
+	var old: Control = settings if settings.visible else (chapters if chapters.visible else menu)
+	var soften := create_tween().set_parallel()
+	soften.tween_property(old, "modulate:a", 0.0, 0.54)
+	soften.tween_property(heading, "modulate:a", 0.0, 0.68)
+	soften.tween_method(set_softness, softness, 1.0, 0.72)
+	var gate := Gate.new()
+	gate.caption = "续卷" if action == "继续故事" else "往昔"
+	get_parent().add_child(gate)
+	await gate.sweep(func(): chosen.emit(action))
+	old.modulate.a = 1.0
+	settings.hide()
+	chapters.hide()
+	menu.show()
+	heading.modulate.a = 1.0
+	set_softness(0.0)
+	busy = false
+	refresh_focus()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if busy or not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_ESCAPE and not menu.visible:
+		back_to_menu(settings if settings.visible else chapters)
+		get_viewport().set_input_as_handled()

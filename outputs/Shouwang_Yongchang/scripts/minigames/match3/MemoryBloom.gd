@@ -4,6 +4,7 @@ signal completed
 
 const ENTER_DURATION := 2.02
 const STORY_DURATION := 2.38
+const FRAGMENT_DURATION := 3.42
 const HANDOFF := 0.5
 const VEIL := preload("res://scripts/minigames/match3/MemoryBloom.gdshader")
 const PETAL_COUNT := 44
@@ -26,13 +27,17 @@ var age := 0.0
 var duration := STORY_DURATION
 var from_study := false
 var handoff: Callable
+var memory_image: Texture2D
 
 
-func begin(origin: Vector2, swap_scene: Callable, entering := false) -> void:
+func begin(origin: Vector2, swap_scene: Callable, entering := false, memory: Texture2D = null) -> void:
 	layer = 28
 	handoff = swap_scene
 	from_study = entering
 	duration = ENTER_DURATION if entering else STORY_DURATION
+	memory_image = memory
+	if memory_image:
+		duration = FRAGMENT_DURATION
 	origin_uv = (origin / get_viewport().get_visible_rect().size).clamp(Vector2(.10,.12), Vector2(.90,.82))
 	var wash := ColorRect.new()
 	wash.material = veil
@@ -88,6 +93,8 @@ func _draw_light() -> void:
 			var start := -turn*.62 + i*TAU/4
 			wheel.draw_arc(center,radius*.72,start,start+.44,22,Color(1,.79,.76,.59*bloom),1.3*unit,true)
 
+	if memory_image:
+		_draw_memory(center, t, unit)
 	for i in seeds.size():
 		var seed := seeds[i]
 		var petal := i < PETAL_COUNT
@@ -110,6 +117,28 @@ func _draw_light() -> void:
 		else:
 			_draw_star(at, seed, life, opacity, unit, i % 9 == 0)
 
+func _draw_memory(source: Vector2, t: float, unit: float) -> void:
+	var convergence := smoothstep(.06,.39,t)
+	var center := source.lerp(wheel.size*Vector2(.5,.46),smoothstep(.05,.35,t))
+	var appear := smoothstep(.13,.34,t)*(1.0-smoothstep(.50,.70,t))
+	if appear > .002:
+		var height := wheel.size.y*lerpf(.43,.75,convergence)
+		var portrait := Vector2(height*memory_image.get_width()/memory_image.get_height(),height)
+		var halo := center+Vector2(0,36*unit)
+		wheel.draw_arc(halo,151*unit,t*4.0,t*4.0+TAU*.90,77,Color(1.0,.74,.42,.46*appear),1.5*unit,true)
+		wheel.draw_arc(halo,160*unit,-t*3.0,-t*3.0+TAU*.72,64,Color(1.0,.85,.68,.25*appear),1.0*unit,true)
+		wheel.draw_texture_rect(memory_image,Rect2(center-portrait*.5,portrait),false,Color(1,1,1,appear))
+	var opacity := smoothstep(.03,.20,t)*(1.0-smoothstep(.46,.64,t))
+	if opacity <= .002:
+		return
+	for i in 70:
+		var seed := seeds[i]
+		var angle := seed.x*TAU-convergence*3.7
+		var far := lerpf(65.0,260.0,seed.z)*unit
+		var gathered := lerpf(11.0,83.0,seed.y)*unit
+		var spread := lerpf(far,gathered,convergence)
+		var drift := Vector2.from_angle(angle)*spread*Vector2(.95,1.18)
+		_draw_star(center+drift,seed,t,opacity,unit,i%7 == 0)
 
 func _draw_petal(at: Vector2, angle: float, seed: Vector4, life: float, opacity: float, unit: float) -> void:
 	var length := unit * lerpf(4.0,15.0,seed.z)
