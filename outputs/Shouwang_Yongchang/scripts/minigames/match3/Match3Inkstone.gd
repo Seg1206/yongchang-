@@ -17,7 +17,7 @@ const ROUNDS := [
 ]
 const Look := preload("res://scripts/minigames/PuzzleLook.gd")
 const Music := preload("res://scripts/minigames/PuzzleMusic.gd")
-const SOUND := preload("res://audio/minigames/inkstone_player_music.wav")
+const SOUND := preload("res://audio/minigames/story_tide.ogg")
 const CLEAR_SOUND := preload("res://audio/inkstone_clear.wav")
 const IDLE_HINT_SECONDS := 8.0
 const NO_CELL := Vector2i(-1, -1)
@@ -152,7 +152,8 @@ func _build_ui() -> void:
 	info.add_child(HSeparator.new())
 	status_label=Look.status(info)
 	add_child(music)
-	music.start_track(SOUND)
+	if not has_meta("chapter_music_managed"):
+		music.start_track(SOUND)
 
 	for r in ROWS:
 		for c in COLS:

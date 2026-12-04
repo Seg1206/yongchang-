@@ -35,9 +35,18 @@ const MINIGAMES := [
 	preload("res://scenes/minigames/tetris_fort/TetrisFort.tscn"),
 	preload("res://scenes/minigames/match3_inkstone/Match3Inkstone.tscn"),
 ]
+const CHAPTER_TRACKS: Array[AudioStreamOggVorbis] = [
+	preload("res://audio/minigames/story_letter.ogg"),
+	preload("res://audio/minigames/story_lantern.ogg"),
+	preload("res://audio/minigames/story_peach.ogg"),
+	preload("res://audio/minigames/story_tide.ogg"),
+]
 const SAVE="user://fairy_book.cfg"
 const SAVE_ORDER_VERSION := 2
 const LEGACY_STAGES := [0, 0, 1, 1, 4]
+@onready var ending_layer: CanvasLayer = $EndingLayer
+@onready var ending_video: VideoStreamPlayer = $EndingLayer/Background/Frame/Video
+
 var stage:=0
 var mode:="cover"
 var story:=ColorRect.new()
@@ -725,6 +734,25 @@ func refresh():
 		narrator.text = "沈知微" if mode == "end" else "旁白"
 		narration_text.text = title.text + "\n" + copy.text
 		narration_prompt.text = hint.text
+	if mode == "end":
+		play_ending()
+
+func play_ending() -> void:
+	if ending_layer.visible or ending_video.stream == null:
+		return
+	ending_video.play()
+	if ending_video.is_playing():
+		$StudyMusic.stream_paused = true
+		ending_layer.show()
+
+func finish_ending() -> void:
+	ending_video.stop()
+	ending_layer.hide()
+	$StudyMusic.stream_paused = false
+	mode = "cover"
+	get_tree().get_first_node_in_group("cover_menu").show()
+	refresh()
+
 func save_page():
 	var cfg:=ConfigFile.new()
 	cfg.set_value("page","stage",stage)
@@ -759,6 +787,7 @@ func finish_story(scene: Control, completed: bool) -> void:
 	play_memory_bloom(get_viewport().get_visible_rect().get_center(), func():
 		scene.hide()
 		scene.queue_free()
+		stop_chapter_music()
 		if completed:
 			complete_memory()
 		else:
@@ -780,21 +809,33 @@ func open_book_minigame():
 	var focus := camera.unproject_position(marker.global_position)
 	study_guide.stop()
 	minimap.hide()
+	start_chapter_music()
 	play_memory_bloom(focus, show_book_minigame, true, GU_MEMORY)
 
+func start_chapter_music() -> void:
+	var track := CHAPTER_TRACKS[stage]
+	track.loop = true
+	$StudyMusic.stream_paused = true
+	$ChapterMusic.stream = track
+	$ChapterMusic.play()
+
+func stop_chapter_music() -> void:
+	$ChapterMusic.stop()
+	$StudyMusic.stream_paused = false
+
 func show_book_minigame():
-	$StudyMusic.stream_paused=true
 	mode="match3"
 	hud.hide()
 	marker.hide()
 	match3=MINIGAMES[stage].instantiate()
 	var game=match3
+	game.set_meta("chapter_music_managed", true)
 	var game_id: String = game.get_game_id()
 	game.game_finished.connect(func(id,success):
 		if id==game_id and success and not is_instance_valid(memory_bloom):
 			mode = "leaving_minigame"
 			play_memory_bloom(minigame_focus(game), func():
-				close_match3()
+				close_match3(true)
 				reveal(game_id)))
 	game.game_exited.connect(func(_id):exit_book_minigame())
 	story_layer.add_child(game)
@@ -816,16 +857,21 @@ func play_memory_bloom(focus: Vector2, swap_scene: Callable, entering := false, 
 	add_child(bloom)
 	bloom.begin(focus, swap_scene, entering, memory)
 
-func close_match3():
-	$StudyMusic.stream_paused=false
+func close_match3(continue_to_story := false) -> void:
 	if is_instance_valid(match3):
 		match3.hide()
 		match3.queue_free()
 		match3=null
-	mode="walk"
-	refresh()
+	if not continue_to_story:
+		stop_chapter_music()
+		mode="walk"
+		refresh()
 
 func _input(event):
+	if ending_layer.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			finish_ending()
+		return
 	if is_instance_valid(memory_bloom):
 		get_viewport().set_input_as_handled()
 		return
@@ -899,9 +945,7 @@ func _input(event):
 				refresh()
 		"end":
 			if k==KEY_ENTER:
-				mode="cover"
-				get_tree().get_first_node_in_group("cover_menu").show()
-				refresh()
+				finish_ending()
 
 func handle_prologue_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

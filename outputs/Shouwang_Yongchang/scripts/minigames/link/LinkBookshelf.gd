@@ -19,7 +19,7 @@ const TILE_GAP := 4
 const TILE_SIZE := Vector2(58, 48)
 const Look := preload("res://scripts/minigames/PuzzleLook.gd")
 const Music := preload("res://scripts/minigames/PuzzleMusic.gd")
-const SOUND := preload("res://audio/bookshelf.mp3")
+const SOUND := preload("res://audio/minigames/story_letter.ogg")
 const MAX_TURNS := 2
 
 const NAMES := ["永昌堡","桃花","乌篷船","水乡古桥","祈福灯","青瓷","古籍竹简","古玉佩"]
@@ -154,7 +154,8 @@ func _build_ui() -> void:
 	info.add_child(HSeparator.new())
 	status_label = Look.status(info)
 	add_child(music)
-	music.start_track(SOUND)
+	if not has_meta("chapter_music_managed"):
+		music.start_track(SOUND)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

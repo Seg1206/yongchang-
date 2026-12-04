@@ -9,8 +9,8 @@ class_name MinigameBgm
 
 ## 曲目表：路径 + 该曲的基准音量（两首电平不一样，单独给）
 const TRACKS := {
-	"fort": {"path": "res://audio/minigames/fort_player_music.wav", "db": -11.0},
-	"memory": {"path": "res://audio/minigames/bgm_memory.mp3", "db": -12.0},
+	"fort": {"path": "res://audio/minigames/story_peach.ogg", "db": -11.0},
+	"memory": {"path": "res://audio/minigames/story_lantern.ogg", "db": -12.0},
 }
 
 ## 淡入 / 淡出 / 换曲时的过渡时长
@@ -47,7 +47,7 @@ func _ready() -> void:
 
 ## 在宿主节点下取（或建）唯一的播放器。宿主一般传小游戏自己，内部会往上挂到管理器。
 static func attach(owner_node: Node) -> MinigameBgm:
-	if owner_node == null or not owner_node.is_inside_tree():
+	if owner_node == null or not owner_node.is_inside_tree() or owner_node.has_meta("chapter_music_managed"):
 		return null
 	var host: Node = owner_node.get_parent()
 	if host == null:

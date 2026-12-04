@@ -1,6 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 [ext_resource type="Script" path="res://fairy_game.gd" id="1"]
 [ext_resource type="AudioStream" path="res://audio/study.wav" id="2"]
+[ext_resource type="VideoStream" path="res://art/story/ending.ogv" id="3"]
+
 [node name="BookWorld" type="Node3D"]
 script = ExtResource("1")
 
@@ -8,3 +10,33 @@ script = ExtResource("1")
 stream = ExtResource("2")
 volume_db = -9.0
 autoplay = true
+
+[node name="ChapterMusic" type="AudioStreamPlayer" parent="."]
+volume_db = -10.0
+
+[node name="EndingLayer" type="CanvasLayer" parent="."]
+layer = 20
+visible = false
+
+[node name="Background" type="ColorRect" parent="EndingLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="Frame" type="AspectRatioContainer" parent="EndingLayer/Background"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+ratio = 2.1621622
+
+[node name="Video" type="VideoStreamPlayer" parent="EndingLayer/Background/Frame"]
+layout_mode = 2
+mouse_filter = 2
+stream = ExtResource("3")
+expand = true
+
+[connection signal="finished" from="EndingLayer/Background/Frame/Video" to="." method="finish_ending"]
